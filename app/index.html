@@ -12001,6 +12001,132 @@
             }
         }
 
+        // ==============================================================================
+        // SOBERANO 3-STAGE SELF-HEALING RUNTIME WATCHDOG (N9×N7)
+        // 1.8s -> PTS nudge (0 red) | 3.6s -> stopLoad/startLoad | 6.0s -> failover exacto
+        // ==============================================================================
+        let soberanoLastGoodTime = 0;
+        let soberanoStallTimer = null;
+        let soberanoStallAnchorTime = -1;
+        let soberanoStallSince = 0;
+        let soberanoStallStage = 0;
+
+        function getSafeResumeTime(fallbackStart) {
+            const cur = (video && !isNaN(video.currentTime) && video.currentTime > 2) ? video.currentTime : 0;
+            return Math.max(cur, soberanoLastGoodTime || 0, fallbackStart || 0);
+        }
+
+        function stopSoberanoStallWatchdog() {
+            if (soberanoStallTimer) {
+                clearInterval(soberanoStallTimer);
+                soberanoStallTimer = null;
+            }
+            soberanoStallSince = 0;
+            soberanoStallStage = 0;
+        }
+
+        function startSoberanoStallWatchdog(initialStart) {
+            stopSoberanoStallWatchdog();
+            if (!initialStart || initialStart <= 0) {
+                soberanoLastGoodTime = 0;
+            } else {
+                soberanoLastGoodTime = Math.max(soberanoLastGoodTime || 0, initialStart);
+            }
+            soberanoStallAnchorTime = -1;
+            soberanoStallSince = 0;
+            soberanoStallStage = 0;
+
+            soberanoStallTimer = setInterval(() => {
+                const modal = document.getElementById('playerModal');
+                if (!modal || !modal.classList.contains('active') || !video) {
+                    stopSoberanoStallWatchdog();
+                    return;
+                }
+                if (video.paused || video.seeking || video.ended) {
+                    soberanoStallSince = 0;
+                    soberanoStallStage = 0;
+                    return;
+                }
+                const cur = video.currentTime || 0;
+                if (cur > 2) soberanoLastGoodTime = Math.max(soberanoLastGoodTime, cur);
+
+                if (Math.abs(cur - soberanoStallAnchorTime) > 0.08) {
+                    soberanoStallAnchorTime = cur;
+                    soberanoStallSince = 0;
+                    soberanoStallStage = 0;
+                    return;
+                }
+
+                const now = Date.now();
+                if (!soberanoStallSince) {
+                    soberanoStallSince = now;
+                    return;
+                }
+                const stalledMs = now - soberanoStallSince;
+
+                // Etapa 1 (1.8s): PTS nudge si hay buffer adelante (0 red)
+                if (stalledMs >= 1800 && soberanoStallStage < 1) {
+                    soberanoStallStage = 1;
+                    try {
+                        for (let i = 0; i < video.buffered.length; i++) {
+                            const bStart = video.buffered.start(i);
+                            const bEnd = video.buffered.end(i);
+                            if (cur >= bStart - 0.1 && bEnd > cur + 0.6) {
+                                video.currentTime = cur + 0.15;
+                                video.play().catch(() => {});
+                                return;
+                            }
+                            if (bStart > cur && bStart <= cur + 1.5 && (bEnd - bStart) >= 1.0) {
+                                video.currentTime = bStart + 0.05;
+                                video.play().catch(() => {});
+                                return;
+                            }
+                        }
+                    } catch (eNudge) {}
+                }
+
+                // Etapa 2 (3.6s): Reinicio rápido de socket XHR en hls.js preservando segundo exacto
+                if (stalledMs >= 3600 && soberanoStallStage < 2) {
+                    soberanoStallStage = 2;
+                    if (hlsPlayer) {
+                        const resumeAt = getSafeResumeTime(0);
+                        console.warn('[WATCHDOG E2] Reanudando carga HLS en', resumeAt.toFixed(1) + 's');
+                        try {
+                            hlsPlayer.stopLoad();
+                            hlsPlayer.startLoad(resumeAt > 0 ? resumeAt : -1);
+                            video.play().catch(() => {});
+                        } catch (eR) {}
+                    }
+                    return;
+                }
+
+                // Etapa 3 (6.0s): Failover limpio al siguiente servidor en mismo segundo exacto
+                if (stalledMs >= 6000 && soberanoStallStage < 3) {
+                    soberanoStallStage = 3;
+                    const resumeAt = getSafeResumeTime(0);
+                    const isTorrentP2P = !!(currentTmdbPlaying && currentTmdbPlaying.server === 'torrent_p2p');
+                    if (isTorrentP2P) {
+                        // Regla Soberano: 0% salto a Cuevana en Torrents P2P, solo reanudar carga
+                        if (hlsPlayer) {
+                            try { hlsPlayer.startLoad(-1); } catch (eT) {}
+                        }
+                        soberanoStallSince = now;
+                        soberanoStallStage = 1;
+                        return;
+                    }
+                    if (typeof directServersQueue !== 'undefined' && directServersQueue.length > currentServerIndex + 1) {
+                        console.warn('[WATCHDOG E3] Failover automático de servidor preservando', resumeAt.toFixed(1) + 's');
+                        stopSoberanoStallWatchdog();
+                        if (currentTmdbPlaying && typeof executeTmdbDirectPlayback === 'function') {
+                            executeTmdbDirectPlayback(currentServerIndex + 1, resumeAt);
+                        } else if (activeAnime && typeof executeDirectPlayback === 'function') {
+                            executeDirectPlayback(currentServerIndex + 1, resumeAt);
+                        }
+                    }
+                }
+            }, 500);
+        }
+
         function renderActiveSubCueNow() {
             const subOverlay = document.getElementById('soberanoSubOverlay');
             if (!subOverlay) return;
@@ -12850,25 +12976,26 @@
                 }
                 hlsPlayer = new Hls({
                     startPosition: startTime > 0 ? startTime : 0,
-                    // Búfer ampliado para cable 100 Mbps: ~60s / 48 MB adelantados (antes 16 MB ≈ 8s a 15 Mbps)
-                    maxBufferLength: 60,
-                    maxMaxBufferLength: 120,
-                    maxBufferSize: 48 * 1024 * 1024,
-                    backBufferLength: 30,
-                    // Timeout > deadline del proxy (28s) para no abortar un segmento que el espejo paralelo está por entregar
-                    fragLoadingTimeOut: 32000,
-                    fragLoadingMaxRetry: 8,
-                    fragLoadingRetryDelay: 400,
-                    fragLoadingMaxRetryTimeout: 4000,
+                    // Búfer calibrado webOS (Jetsam Guard 240 MB) + arranque inmediato a 50 Mbps + prefetch de fragmento
+                    maxBufferLength: 45,
+                    maxMaxBufferLength: 90,
+                    maxBufferSize: 40 * 1024 * 1024,
+                    backBufferLength: 20,
+                    startFragPrefetch: true,
+                    fragLoadingTimeOut: 10000,
+                    fragLoadingMaxRetry: 2,
+                    fragLoadingRetryDelay: 350,
+                    fragLoadingMaxRetryTimeout: 1200,
                     abrEwmaDefaultEstimate: 50000000,
                     maxBufferHole: 0.8,
-                    highBufferWatchdogPeriod: 3,
+                    highBufferWatchdogPeriod: 2,
                     nudgeOffset: 0.2,
-                    nudgeMaxRetry: 10,
+                    nudgeMaxRetry: 6,
                     lowLatencyMode: false,
                     enableWorker: false,
                     progressive: true
                 });
+                if (typeof startSoberanoStallWatchdog === 'function') startSoberanoStallWatchdog(startTime);
                 try {
                     Object.defineProperty(hlsPlayer, 'liveSyncPosition', {
                         get: () => null,
@@ -12903,7 +13030,7 @@
                         return;
                     }
                     if (data.fatal) {
-                        const resumePos = (video && video.currentTime > 2) ? video.currentTime : (startTime || 0);
+                        const resumePos = typeof getSafeResumeTime === 'function' ? getSafeResumeTime(startTime || 0) : ((video && video.currentTime > 2) ? video.currentTime : (startTime || 0));
                         console.warn(`[HLS ERROR] Fatal en servidor [${cleanName}] pos ${resumePos.toFixed(1)}s: type=${data.type}, details=${data.details}`);
                         
                         if (data.type === Hls.ErrorTypes.NETWORK_ERROR && hlsPlayer && (hlsPlayer._netRetries || 0) < 3) {
@@ -15947,23 +16074,28 @@
                     video.src = initialStreamUrl;
                     video.play().catch(e => console.log('Native HLS play wait:', e));
                 } else if (typeof Hls !== 'undefined' && Hls.isSupported()) {
+                    const isTorrentP2P = !!(currentTmdbPlaying && currentTmdbPlaying.server === 'torrent_p2p');
                     hlsPlayer = new Hls({
                         startPosition: startTime > 0 ? startTime : 0,
-                        maxBufferLength: 60,
-                        maxMaxBufferLength: 120,
-                        maxBufferSize: 48 * 1024 * 1024,
-                        backBufferLength: 30,
-                        fragLoadingTimeOut: 32000,
-                        fragLoadingMaxRetry: 8,
-                        fragLoadingRetryDelay: 400,
-                        fragLoadingMaxRetryTimeout: 4000,
+                        maxBufferLength: 45,
+                        maxMaxBufferLength: 90,
+                        maxBufferSize: 40 * 1024 * 1024,
+                        backBufferLength: 20,
+                        startFragPrefetch: true,
+                        fragLoadingTimeOut: isTorrentP2P ? 20000 : 10000,
+                        fragLoadingMaxRetry: isTorrentP2P ? 4 : 2,
+                        fragLoadingRetryDelay: 350,
+                        fragLoadingMaxRetryTimeout: 1200,
                         abrEwmaDefaultEstimate: 50000000,
-                        maxBufferHole: 1.0,
+                        maxBufferHole: 0.8,
                         highBufferWatchdogPeriod: 2,
+                        nudgeOffset: 0.2,
+                        nudgeMaxRetry: 6,
                         enableWorker: false,
                         progressive: true,
                         renderTextTracksNatively: false
                     });
+                    if (typeof startSoberanoStallWatchdog === 'function') startSoberanoStallWatchdog(startTime);
                     try {
                         Object.defineProperty(hlsPlayer, 'liveSyncPosition', {
                             get: () => null,
@@ -16018,7 +16150,7 @@
                             }
                             return;
                         }
-                        const resumePos = (video && video.currentTime > 2) ? video.currentTime : (startTime || 0);
+                        const resumePos = typeof getSafeResumeTime === 'function' ? getSafeResumeTime(startTime || 0) : ((video && video.currentTime > 2) ? video.currentTime : (startTime || 0));
                         if (data.type === Hls.ErrorTypes.NETWORK_ERROR && hlsPlayer && (hlsPlayer._netRetries || 0) < 3) {
                             hlsPlayer._netRetries = (hlsPlayer._netRetries || 0) + 1;
                             console.warn(`[TMDB PLAYER] HLS Network Error recuperable (${hlsPlayer._netRetries}/3) en [${cleanName}], reanudando carga...`, data.details);
