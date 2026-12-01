@@ -13,6 +13,7 @@
 
 const http = require('http');
 const https = require('https');
+const zlib = require('zlib');
 const url = require('url');
 const fs = require('fs');
 const path = require('path');
@@ -4623,10 +4624,60 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (parsed.pathname === '/api/iptv/channels') {
-        const cat = String(parsed.query.cat || 'co').toLowerCase().trim();
+        const cat = String(parsed.query.cat || 'tdt').toLowerCase().trim();
         const q = String(parsed.query.q || '').toLowerCase().trim();
         const page = Math.max(1, parseInt(parsed.query.page || '1', 10) || 1);
-        const limit = Math.min(100, Math.max(12, parseInt(parsed.query.limit || '48', 10) || 48));
+        const limit = Math.min(100, Math.max(12, parseInt(parsed.query.limit || '24', 10) || 24));
+        const macHost = canUseMacTurbo() ? ACTIVE_ALIGNER_HOST : null;
+
+        // 1. Si Mac M3 está activo y cat !== 'custom', consultar catálogo 100% verificado y deduplicado en RAM (<15ms LAN)
+        if (macHost && cat !== 'custom') {
+            try {
+                const m3Url = `http://${macHost}:9097/api/iptv/verified?cat=${encodeURIComponent(cat)}&q=${encodeURIComponent(q)}&page=${page}&limit=${limit}`;
+                const m3Raw = await fetchTextDirect(m3Url, {}, 1200);
+                const m3Json = JSON.parse(m3Raw || '{}');
+                if (m3Json && m3Json.status === 'ok' && Array.isArray(m3Json.channels) && m3Json.channels.length > 0) {
+                    m3Json.mac_turbo_host = macHost;
+                    // Persistir snapshot ligero en disco (página 1 sin filtro) para autonomía offline 24h si el Mac duerme
+                    if (!q && page === 1) {
+                        try {
+                            if (!fs.existsSync(SUBTITLES_DIR)) fs.mkdirSync(SUBTITLES_DIR);
+                            fs.writeFileSync(path.join(SUBTITLES_DIR, `iptv_snap_${cat}.json`), JSON.stringify({ ts: Date.now(), data: m3Json }), 'utf8');
+                        } catch (eSnapW) {}
+                    }
+                    res.writeHead(200, {
+                        'Content-Type': 'application/json; charset=utf-8',
+                        'Access-Control-Allow-Origin': '*',
+                        'Cache-Control': 'no-cache'
+                    });
+                    return res.end(JSON.stringify(m3Json));
+                }
+            } catch (eM3) {
+                // Circuit breaker: si M3 falla en petición real, pasar a fallback autónomo TV sin bloquear
+                MAC_TURBO_COOLDOWN_UNTIL = Date.now() + 15000;
+            }
+        }
+
+        // 2. Snapshot local verificado (<5ms) si Mac está apagado y existe snapshot <24h
+        if (!q && page === 1 && cat !== 'custom') {
+            try {
+                const snapFile = path.join(SUBTITLES_DIR, `iptv_snap_${cat}.json`);
+                if (fs.existsSync(snapFile)) {
+                    const snapObj = JSON.parse(fs.readFileSync(snapFile, 'utf8'));
+                    if (snapObj && snapObj.data && (Date.now() - (snapObj.ts || 0) < 86400000)) {
+                        snapObj.data.mac_turbo_host = null;
+                        res.writeHead(200, {
+                            'Content-Type': 'application/json; charset=utf-8',
+                            'Access-Control-Allow-Origin': '*',
+                            'Cache-Control': 'no-cache'
+                        });
+                        return res.end(JSON.stringify(snapObj.data));
+                    }
+                }
+            } catch (eSnapR) {}
+        }
+
+        // 3. Fallback autónomo puro en el TV
         try {
             const list = await getIptvChannelsByCategory(cat);
             let filtered = list;
@@ -4647,6 +4698,7 @@ const server = http.createServer(async (req, res) => {
             });
             return res.end(JSON.stringify({
                 status: 'ok',
+                mac_turbo_host: macHost,
                 cat: cat,
                 q: q,
                 total: total,
@@ -4669,7 +4721,7 @@ const server = http.createServer(async (req, res) => {
             return res.end('Missing valid url');
         }
         try {
-            const hdrs = { 'Accept': '*/*' };
+            const hdrs = { 'Accept': '*/*', 'Accept-Encoding': 'gzip, deflate' };
             if (customUa) hdrs['User-Agent'] = customUa;
             if (customRef) hdrs['Referer'] = customRef;
             const fetched = await fetchIptvPlaylistText(targetUrl, hdrs, 9000);
@@ -4678,31 +4730,7 @@ const server = http.createServer(async (req, res) => {
             const baseUrl = `${targetParsed.protocol}//${targetParsed.host}${path.dirname(targetParsed.pathname)}/`;
             const uaQ = customUa ? `&ua=${encodeURIComponent(customUa)}` : '';
             const refQ = customRef ? `&ref=${encodeURIComponent(customRef)}` : '';
-            const lines = String(fetched.body || '').replace(/\r/g, '').split('\n');
-            const isMaster = fetched.body.indexOf('#EXT-X-STREAM-INF') !== -1;
-
-            const rewritten = lines.map((line) => {
-                const trimmed = line.trim();
-                if (!trimmed) return line;
-                if (trimmed.startsWith('#')) {
-                    // Reescribir URI="..." en etiquetas EXT-X-KEY / EXT-X-MEDIA si existen
-                    if (trimmed.indexOf('URI="') !== -1) {
-                        return line.replace(/URI="([^"]+)"/g, (match, uVal) => {
-                            let absU = uVal;
-                            if (!/^https?:\/\//i.test(absU)) absU = url.resolve(baseUrl, uVal);
-                            const ep = /\.m3u8(\?|$)/i.test(absU) ? '/api/iptv/live.m3u8' : '/api/iptv/seg';
-                            return `URI="${hostBase}${ep}?url=${encodeURIComponent(absU)}${uaQ}${refQ}"`;
-                        });
-                    }
-                    return line;
-                }
-                let absUrl = trimmed;
-                if (!/^https?:\/\//i.test(absUrl)) absUrl = url.resolve(baseUrl, trimmed);
-                if (isMaster || /\.m3u8(\?|$)/i.test(absUrl)) {
-                    return `${hostBase}/api/iptv/live.m3u8?url=${encodeURIComponent(absUrl)}${uaQ}${refQ}`;
-                }
-                return `${hostBase}/api/iptv/seg?url=${encodeURIComponent(absUrl)}${uaQ}${refQ}`;
-            }).join('\n');
+            const rewritten = trimAndRewriteIptvPlaylist(fetched.body, baseUrl, hostBase, uaQ, refQ);
 
             res.writeHead(200, {
                 'Content-Type': 'application/vnd.apple.mpegurl',
@@ -4813,7 +4841,17 @@ function fetchIptvPlaylistText(targetUrl, customHeaders, timeoutMs, redirectsLef
                     clearTimeout(timer);
                     if (!settled) {
                         settled = true;
-                        resolve({ body: Buffer.concat(chunks).toString('utf8'), finalUrl: targetUrl });
+                        const rawBuf = Buffer.concat(chunks);
+                        const enc = String((res.headers && res.headers['content-encoding']) || '').toLowerCase();
+                        let bodyStr = '';
+                        try {
+                            if (enc.indexOf('gzip') !== -1) bodyStr = zlib.gunzipSync(rawBuf).toString('utf8');
+                            else if (enc.indexOf('deflate') !== -1) bodyStr = zlib.inflateSync(rawBuf).toString('utf8');
+                            else bodyStr = rawBuf.toString('utf8');
+                        } catch (eZ) {
+                            bodyStr = rawBuf.toString('utf8');
+                        }
+                        resolve({ body: bodyStr, finalUrl: targetUrl });
                     }
                 });
                 res.on('error', (e) => {
@@ -4945,6 +4983,115 @@ async function getIptvChannelsByCategory(cat) {
     return channels;
 }
 
+function trimAndRewriteIptvPlaylist(body, baseUrl, hostBase, uaQ, refQ) {
+    const lines = String(body || '').replace(/\r/g, '').split('\n');
+    const isMaster = String(body || '').indexOf('#EXT-X-STREAM-INF') !== -1;
+    if (isMaster) {
+        return lines.map((line) => {
+            const trimmed = line.trim();
+            if (!trimmed) return line;
+            if (trimmed.startsWith('#')) {
+                if (trimmed.indexOf('URI="') !== -1) {
+                    return line.replace(/URI="([^"]+)"/g, (match, uVal) => {
+                        let absU = uVal;
+                        if (!/^https?:\/\//i.test(absU)) absU = url.resolve(baseUrl, uVal);
+                        const ep = /\.m3u8(\?|$)/i.test(absU) ? '/api/iptv/live.m3u8' : '/api/iptv/seg';
+                        return `URI="${hostBase}${ep}?url=${encodeURIComponent(absU)}${uaQ}${refQ}"`;
+                    });
+                }
+                return line;
+            }
+            let absUrl = trimmed;
+            if (!/^https?:\/\//i.test(absUrl)) absUrl = url.resolve(baseUrl, trimmed);
+            return `${hostBase}/api/iptv/live.m3u8?url=${encodeURIComponent(absUrl)}${uaQ}${refQ}`;
+        }).join('\n');
+    }
+
+    // DVR Sliding-Window Trim (últimos 12 segmentos): reduce 135 KB -> ~2 KB (-98% CPU en TV)
+    const headerLines = [];
+    const segBlocks = [];
+    let curBlock = [];
+    let seenFirstSeg = false;
+    let mediaSeq = 0;
+    let discontSeq = 0;
+    let hasMediaSeq = false;
+    let hasDiscontSeq = false;
+
+    for (let i = 0; i < lines.length; i++) {
+        const raw = lines[i];
+        const t = raw.trim();
+        if (!t) continue;
+        if (!seenFirstSeg && !t.startsWith('#EXTINF:') && !t.startsWith('#EXT-X-KEY') && !t.startsWith('#EXT-X-MAP') && !t.startsWith('#EXT-X-DISCONTINUITY') && !t.startsWith('#EXT-X-PROGRAM-DATE-TIME')) {
+            if (t.startsWith('#EXT-X-MEDIA-SEQUENCE:')) {
+                mediaSeq = parseInt(t.split(':')[1], 10) || 0;
+                hasMediaSeq = true;
+            } else if (t.startsWith('#EXT-X-DISCONTINUITY-SEQUENCE:')) {
+                discontSeq = parseInt(t.split(':')[1], 10) || 0;
+                hasDiscontSeq = true;
+            } else {
+                headerLines.push(raw);
+            }
+            continue;
+        }
+        seenFirstSeg = true;
+        curBlock.push(raw);
+        if (!t.startsWith('#')) {
+            segBlocks.push(curBlock);
+            curBlock = [];
+        }
+    }
+
+    const MAX_LIVE_WINDOW = 12;
+    let lastKey = null;
+    let lastMap = null;
+    let keepBlocks = segBlocks;
+    if (segBlocks.length > MAX_LIVE_WINDOW) {
+        const skipCount = segBlocks.length - MAX_LIVE_WINDOW;
+        let skippedDiscont = 0;
+        for (let i = 0; i < skipCount; i++) {
+            for (let j = 0; j < segBlocks[i].length; j++) {
+                const lt = segBlocks[i][j].trim();
+                if (lt.startsWith('#EXT-X-KEY:')) lastKey = segBlocks[i][j];
+                else if (lt.startsWith('#EXT-X-MAP:')) lastMap = segBlocks[i][j];
+                else if (lt === '#EXT-X-DISCONTINUITY') skippedDiscont++;
+            }
+        }
+        mediaSeq += skipCount;
+        discontSeq += skippedDiscont;
+        keepBlocks = segBlocks.slice(skipCount);
+    }
+
+    const outLines = headerLines.slice();
+    if (hasMediaSeq || segBlocks.length > MAX_LIVE_WINDOW) outLines.push('#EXT-X-MEDIA-SEQUENCE:' + mediaSeq);
+    if (hasDiscontSeq || discontSeq > 0) outLines.push('#EXT-X-DISCONTINUITY-SEQUENCE:' + discontSeq);
+    if (lastKey) outLines.push(lastKey);
+    if (lastMap) outLines.push(lastMap);
+
+    for (let b = 0; b < keepBlocks.length; b++) {
+        const blk = keepBlocks[b];
+        for (let k = 0; k < blk.length; k++) {
+            const l = blk[k];
+            const t = l.trim();
+            if (t.startsWith('#')) {
+                if (t.indexOf('URI="') !== -1) {
+                    outLines.push(l.replace(/URI="([^"]+)"/g, (match, uVal) => {
+                        let absU = uVal;
+                        if (!/^https?:\/\//i.test(absU)) absU = url.resolve(baseUrl, uVal);
+                        return `URI="${hostBase}/api/iptv/seg?url=${encodeURIComponent(absU)}${uaQ}${refQ}"`;
+                    }));
+                } else {
+                    outLines.push(l);
+                }
+            } else {
+                let absU = t;
+                if (!/^https?:\/\//i.test(absU)) absU = url.resolve(baseUrl, t);
+                outLines.push(`${hostBase}/api/iptv/seg?url=${encodeURIComponent(absU)}${uaQ}${refQ}`);
+            }
+        }
+    }
+    return outLines.join('\n');
+}
+
 function pipeIptvSegmentDirect(segUrl, customUa, customRef, clientRes, redirectsLeft) {
     try {
         const u = url.parse(segUrl);
@@ -4981,6 +5128,9 @@ function pipeIptvSegmentDirect(segUrl, customUa, customRef, clientRes, redirects
             clientRes.writeHead(upRes.statusCode || 200, outHdrs);
             upRes.pipe(clientRes);
         });
+        const onClientClose = () => { try { req.abort(); } catch (e) {} };
+        clientRes.on('close', onClientClose);
+        clientRes.on('finish', () => { try { clientRes.removeListener('close', onClientClose); } catch (e) {} });
         req.on('socket', (s) => { try { s.setNoDelay(true); } catch (e) {} });
         req.on('timeout', () => { try { req.abort(); } catch (e) {} });
         req.on('error', (err) => {

@@ -4294,19 +4294,19 @@
             <style>
                 .livetv-header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:14px; margin-bottom:18px; }
                 .livetv-title { font-size:30px; font-weight:800; color:#fff; display:flex; align-items:center; gap:12px; margin:0; }
-                .livetv-dot { width:12px; height:12px; border-radius:50%; background:#ff3b30; display:inline-block; box-shadow:0 0 10px #ff3b30; }
+                .livetv-dot { width:12px; height:12px; border-radius:50%; background:#ff3b30; display:inline-block; }
                 .livetv-search-wrap { display:flex; align-items:center; gap:10px; }
                 .livetv-search-input { background:rgba(255,255,255,0.1); border:1px solid rgba(255,255,255,0.18); border-radius:14px; padding:10px 16px; color:#fff; font-size:15px; width:280px; outline:none; }
                 .livetv-search-input:focus { border-color:#fff; background:rgba(255,255,255,0.18); }
                 .livetv-pills { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:20px; }
                 .livetv-pill { background:rgba(255,255,255,0.08); border:1px solid rgba(255,255,255,0.14); color:#e5e5ea; padding:10px 18px; border-radius:14px; font-size:15px; font-weight:600; cursor:pointer; }
                 .livetv-pill.active { background:#ffffff; color:#000000; border-color:#ffffff; }
-                .livetv-pill:focus, .livetv-pill.tv-focused { background:#ffffff !important; color:#000000 !important; box-shadow:0 0 0 3px #ffffff !important; }
-                .livetv-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:16px; }
-                .livetv-card { background:rgba(28,28,30,0.92); border:1px solid rgba(255,255,255,0.1); border-radius:16px; padding:14px; cursor:pointer; display:flex; flex-direction:column; gap:10px; position:relative; transition:transform 0.14s ease, border-color 0.14s ease; }
-                .livetv-card:focus, .livetv-card.tv-focused { transform:scale3d(1.04,1.04,1); border-color:#ffffff; box-shadow:0 0 0 3px #ffffff; background:#2c2c2e; }
-                .livetv-logo-box { height:76px; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,0.45); border-radius:10px; padding:8px; overflow:hidden; }
-                .livetv-logo-box img { max-height:60px; max-width:150px; object-fit:contain; }
+                .livetv-pill:focus, .livetv-pill.tv-focused { background:#ffffff !important; color:#000000 !important; outline:3px solid #ffffff !important; outline-offset:-3px; }
+                .livetv-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:16px; contain:layout style; }
+                .livetv-card { background:#1c1c1e; border:1px solid rgba(255,255,255,0.1); border-radius:16px; padding:14px; cursor:pointer; display:flex; flex-direction:column; gap:10px; position:relative; contain:layout style paint; }
+                .livetv-card:focus, .livetv-card.tv-focused { transform:scale3d(1.03,1.03,1); border-color:#ffffff; outline:3px solid #ffffff; outline-offset:-3px; background:#2c2c2e; }
+                .livetv-logo-box { height:68px; display:flex; align-items:center; justify-content:center; background:#0d0d0f; border-radius:10px; padding:6px; overflow:hidden; }
+                .livetv-logo-box img { max-height:56px; max-width:120px; object-fit:contain; }
                 .livetv-logo-fallback { font-size:28px; font-weight:800; color:#8e8e93; }
                 .livetv-name { font-size:15px; font-weight:700; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
                 .livetv-meta { font-size:12px; color:#aeaeb2; display:flex; align-items:center; justify-content:space-between; gap:6px; }
@@ -13631,6 +13631,14 @@
             window._playingTorrentInFlight = false;
             nextEpAutoTriggered = false;
             nextEpCancelledForThisEpisode = false;
+            if (typeof liveTvWatchdogTimer !== 'undefined' && liveTvWatchdogTimer) {
+                clearTimeout(liveTvWatchdogTimer);
+                liveTvWatchdogTimer = null;
+            }
+            if (typeof liveTvActiveIndex !== 'undefined') liveTvActiveIndex = -1;
+            const viewLiveEl = document.getElementById('viewLiveTv');
+            if (viewLiveEl) viewLiveEl.style.visibility = 'visible';
+            if (typeof stopSoberanoStallWatchdog === 'function') stopSoberanoStallWatchdog();
             cancelNextEpisodeCountdown();
             stopAlignmentPolling();
             if (window._growingSubPollTimer) {
@@ -15057,6 +15065,9 @@
         let liveTvActiveIndex = -1;
         let liveTvSearchDebounce = null;
         let liveTvWatchdogTimer = null;
+        let liveTvMacTurboHost = null;
+        const liveTvDirectBlacklist = new Set();
+        let liveTvMediaRecoveryHistory = [];
 
         function getLiveTvFavorites() {
             try {
@@ -15115,7 +15126,7 @@
             if (next < 1 || next > liveTvTotalPages) return;
             liveTvPage = next;
             loadLiveTvView();
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+            window.scrollTo(0, 0);
         }
 
         async function promptCustomIptvUrl() {
@@ -15160,13 +15171,15 @@
 
             grid.innerHTML = '<div style="color:#aeaeb2; padding:48px; grid-column:1/-1; text-align:center; font-size:17px;"><i class="fa fa-spinner fa-spin"></i> Cargando canales en vivo...</div>';
             try {
-                const url = `${PROXY_BASE}/api/iptv/channels?cat=${encodeURIComponent(liveTvCategory)}&q=${encodeURIComponent(q)}&page=${liveTvPage}&limit=48`;
+                const url = `${PROXY_BASE}/api/iptv/channels?cat=${encodeURIComponent(liveTvCategory)}&q=${encodeURIComponent(q)}&page=${liveTvPage}&limit=24`;
                 const resp = await fetch(url);
                 const data = await resp.json();
                 const list = (data && Array.isArray(data.channels)) ? data.channels : [];
                 liveTvCurrentChannels = list;
                 liveTvTotalPages = (data && data.totalPages) ? data.totalPages : 1;
-                if (counter) counter.textContent = `(${data.total || list.length} canales)`;
+                liveTvMacTurboHost = (data && data.mac_turbo_host) ? data.mac_turbo_host : null;
+                const verTag = (data && data.verified_by_m3) ? ' • ⚡ 100% Verificados M3' : '';
+                if (counter) counter.textContent = `(${data.total || list.length} canales${verTag})`;
                 if (pager) {
                     pager.style.display = liveTvTotalPages > 1 ? 'flex' : 'none';
                     const infoEl = document.getElementById('liveTvPageInfo');
@@ -15190,7 +15203,7 @@
                 const safeGroup = escapeHtml(ch.group || ch.source || 'Live TV');
                 const initials = escapeHtml((ch.name || 'TV').slice(0, 2).toUpperCase());
                 const logoHtml = ch.logo
-                    ? `<img src="${escapeHtml(ch.logo)}" loading="lazy" decoding="async" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';" alt="${safeName}"><span class="livetv-logo-fallback" style="display:none;">${initials}</span>`
+                    ? `<img src="${escapeHtml(ch.logo)}" width="120" height="56" loading="lazy" decoding="async" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';" alt="${safeName}"><span class="livetv-logo-fallback" style="display:none;">${initials}</span>`
                     : `<span class="livetv-logo-fallback">${initials}</span>`;
                 const fav = isLiveTvFav(ch);
                 const mirrorsBadge = (ch.streams && ch.streams.length > 1) ? ` • ${ch.streams.length} fuentes` : '';
@@ -15209,7 +15222,7 @@
             grid.innerHTML = html;
         }
 
-        function playLiveTvChannel(chIdx, streamIdx = 0) {
+        function playLiveTvChannel(chIdx, streamIdx = 0, forceTvProxy = false) {
             const ch = liveTvCurrentChannels[chIdx];
             if (!ch || !ch.streams || ch.streams.length === 0) {
                 showToast('⚠️ Canal sin señal disponible');
@@ -15230,65 +15243,146 @@
             currentSubCues = [];
             resetMediaHardware();
 
+            // GPU Compositor Guard: ocultar grilla detrás del reproductor para liberar capas en webOS
+            const viewLive = document.getElementById('viewLiveTv');
+            if (viewLive) viewLive.style.visibility = 'hidden';
+
             const modal = document.getElementById('playerModal');
             if (modal) modal.classList.add('active');
             const titleEl = document.getElementById('playerSeriesTitle');
             const epEl = document.getElementById('playerEpTitle');
             if (titleEl) titleEl.textContent = `🔴 EN VIVO • ${ch.name}`;
-            if (epEl) epEl.textContent = `${ch.group || ch.source || 'Live TV'} (Fuente ${streamIdx + 1}/${ch.streams.length} • CH+/CH- para cambiar)`;
 
             const uaQ = st.ua ? `&ua=${encodeURIComponent(st.ua)}` : '';
             const refQ = st.ref ? `&ref=${encodeURIComponent(st.ref)}` : '';
-            const liveProxyUrl = `${PROXY_BASE}/api/iptv/live.m3u8?url=${encodeURIComponent(st.url)}${uaQ}${refQ}`;
+
+            // Enrutamiento 3-Niveles Zero-Lag (Consejo A+B+C+D):
+            // 1. Nivel 2 (Mac M3 LAN Turbo :9097) prioritario si online (0% TV CPU, DVR Trim + RAM Prefetch)
+            // 2. Nivel 1 (Direct-CORS) si Mac offline y corsOk && !ua && !ref && !isDvr && !blacklisted
+            // 3. Nivel 3 (TV :9099 autónomo con DVR Trim + gzip + abort-on-close)
+            let targetLiveUrl = '';
+            let transportMode = 'TV-PROXY';
+            let streamHost = '';
+            try { streamHost = new URL(st.url).hostname; } catch (eU) {}
+
+            if (!forceTvProxy && liveTvMacTurboHost) {
+                targetLiveUrl = `http://${liveTvMacTurboHost}:9097/api/iptv/live.m3u8?url=${encodeURIComponent(st.url)}${uaQ}${refQ}`;
+                transportMode = 'M3-TURBO';
+            } else if (!forceTvProxy && st.corsOk && !st.ua && !st.ref && !st.isDvr && streamHost && !liveTvDirectBlacklist.has(streamHost)) {
+                targetLiveUrl = st.url;
+                transportMode = 'DIRECT-CORS';
+            } else {
+                targetLiveUrl = `${PROXY_BASE}/api/iptv/live.m3u8?url=${encodeURIComponent(st.url)}${uaQ}${refQ}`;
+                transportMode = 'TV-PROXY';
+            }
+
+            if (epEl) epEl.textContent = `${ch.group || ch.source || 'Live TV'} • ${transportMode} (Fuente ${streamIdx + 1}/${ch.streams.length} • CH+/CH-)`;
             showToast(`📡 Sintonizando ${ch.name}...`);
 
-            // Watchdog de sintonización (6s): si la fuente actual no arranca, saltar al siguiente espejo automáticamente
+            // Watchdog dinámico (12s) cancelado solo cuando video reproduce o llega FRAG_BUFFERED (nunca en MANIFEST_PARSED)
+            const cancelWatchdog = () => {
+                if (liveTvWatchdogTimer) { clearTimeout(liveTvWatchdogTimer); liveTvWatchdogTimer = null; }
+            };
             liveTvWatchdogTimer = setTimeout(() => {
-                if (liveTvActiveIndex === chIdx && video && video.readyState < 2 && streamIdx + 1 < ch.streams.length) {
-                    console.warn('[LIVE TV] Timeout fuente', streamIdx + 1, 'probando respaldo...');
-                    playLiveTvChannel(chIdx, streamIdx + 1);
+                if (liveTvActiveIndex === chIdx && video && video.readyState < 2) {
+                    if (transportMode !== 'TV-PROXY') {
+                        if (transportMode === 'DIRECT-CORS' && streamHost) liveTvDirectBlacklist.add(streamHost);
+                        if (transportMode === 'M3-TURBO') liveTvMacTurboHost = null;
+                        playLiveTvChannel(chIdx, streamIdx, true);
+                    } else if (streamIdx + 1 < ch.streams.length) {
+                        playLiveTvChannel(chIdx, streamIdx + 1, false);
+                    }
                 }
-            }, 6000);
+            }, 12000);
+
+            video.onplaying = () => cancelWatchdog();
 
             const isAppleWebKit = video && !window.webOS && !navigator.userAgent.includes('Web0S') && video.canPlayType('application/vnd.apple.mpegurl');
             if (isAppleWebKit) {
-                video.src = liveProxyUrl;
+                video.src = targetLiveUrl;
                 video.play().catch(() => {});
             } else if (typeof Hls !== 'undefined' && Hls.isSupported()) {
+                const isWebOS = !!(window.webOS || /Web0S/i.test(navigator.userAgent));
                 hlsPlayer = new Hls({
                     lowLatencyMode: false,
-                    liveSyncDurationCount: 3,
-                    liveMaxLatencyDurationCount: 6,
-                    maxBufferLength: 20,
-                    maxMaxBufferLength: 40,
+                    liveSyncDurationCount: 4,
+                    liveMaxLatencyDurationCount: 8,
+                    liveDurationInfinity: true,
+                    maxBufferLength: 24,
+                    maxMaxBufferLength: 45,
                     maxBufferSize: 24 * 1024 * 1024,
-                    fragLoadingTimeOut: 9000,
-                    fragLoadingMaxRetry: 2,
+                    backBufferLength: 10,
+                    startFragPrefetch: true,
+                    maxBufferHole: 1.5,
+                    nudgeOffset: 0.25,
+                    nudgeMaxRetry: 8,
+                    highBufferWatchdogPeriod: 2,
+                    forceKeyFrameOnDiscontinuity: true,
+                    fragLoadingTimeOut: 10000,
+                    fragLoadingMaxRetry: 3,
                     manifestLoadingTimeOut: 8000,
-                    manifestLoadingMaxRetry: 1,
-                    enableWorker: false,
+                    manifestLoadingMaxRetry: 2,
+                    enableWorker: !isWebOS,
                     progressive: true
                 });
-                hlsPlayer.loadSource(liveProxyUrl);
+                hlsPlayer.loadSource(targetLiveUrl);
                 hlsPlayer.attachMedia(video);
                 hlsPlayer.on(Hls.Events.MANIFEST_PARSED, () => {
-                    if (liveTvWatchdogTimer) { clearTimeout(liveTvWatchdogTimer); liveTvWatchdogTimer = null; }
                     video.play().catch(() => {});
                 });
+                hlsPlayer.on(Hls.Events.FRAG_BUFFERED, () => {
+                    cancelWatchdog();
+                });
                 hlsPlayer.on(Hls.Events.ERROR, (event, data) => {
-                    if (data && data.fatal) {
-                        if (liveTvWatchdogTimer) { clearTimeout(liveTvWatchdogTimer); liveTvWatchdogTimer = null; }
-                        if (streamIdx + 1 < ch.streams.length) {
-                            playLiveTvChannel(chIdx, streamIdx + 1);
-                        } else if (data.type === Hls.ErrorTypes.NETWORK_ERROR && hlsPlayer) {
-                            try { hlsPlayer.startLoad(); } catch (e) {}
-                        } else {
-                            showToast(`⚠️ Canal fuera de línea: ${ch.name}`);
+                    if (!data) return;
+                    if (!data.fatal) {
+                        if (data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR) {
+                            try {
+                                if (video && video.buffered && video.buffered.length > 0) {
+                                    const cur = video.currentTime || 0;
+                                    for (let bi = 0; bi < video.buffered.length; bi++) {
+                                        if (video.buffered.start(bi) > cur && video.buffered.start(bi) - cur < 4.0) {
+                                            video.currentTime = video.buffered.start(bi) + 0.1;
+                                            break;
+                                        }
+                                    }
+                                }
+                                if (hlsPlayer) hlsPlayer.startLoad();
+                                if (video && video.paused) video.play().catch(() => {});
+                            } catch (eSt) {}
                         }
+                        return;
+                    }
+                    // Fatal error handling: fallback de transporte, recovery SSAI (Pluto TV), o espejo siguiente
+                    cancelWatchdog();
+                    if (data.type === Hls.ErrorTypes.NETWORK_ERROR && transportMode !== 'TV-PROXY') {
+                        if (transportMode === 'DIRECT-CORS' && streamHost) liveTvDirectBlacklist.add(streamHost);
+                        if (transportMode === 'M3-TURBO') liveTvMacTurboHost = null;
+                        playLiveTvChannel(chIdx, streamIdx, true);
+                        return;
+                    }
+                    if (data.type === Hls.ErrorTypes.MEDIA_ERROR && hlsPlayer) {
+                        const now = Date.now();
+                        liveTvMediaRecoveryHistory = liveTvMediaRecoveryHistory.filter(ts => now - ts < 30000);
+                        if (liveTvMediaRecoveryHistory.length < 2) {
+                            liveTvMediaRecoveryHistory.push(now);
+                            try {
+                                if (liveTvMediaRecoveryHistory.length === 2) hlsPlayer.swapAudioCodec();
+                                hlsPlayer.recoverMediaError();
+                                return;
+                            } catch (eRec) {}
+                        }
+                    }
+                    if (streamIdx + 1 < ch.streams.length) {
+                        playLiveTvChannel(chIdx, streamIdx + 1, false);
+                    } else if (data.type === Hls.ErrorTypes.NETWORK_ERROR && hlsPlayer) {
+                        try { hlsPlayer.startLoad(); } catch (e) {}
+                    } else {
+                        showToast(`⚠️ Canal fuera de línea: ${ch.name}`);
                     }
                 });
             } else {
-                video.src = liveProxyUrl;
+                video.src = targetLiveUrl;
                 video.play().catch(() => {});
             }
         }
