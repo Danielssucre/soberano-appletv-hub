@@ -137,7 +137,20 @@ const HEADERS = {
 // ==============================================================================
 const RAM_SEGMENT_CACHE = new Map(); // segUrl -> Buffer
 let TOTAL_CACHE_BYTES = 0;
-const MAX_CACHE_BYTES = 25 * 1024 * 1024; // 25 MB bound óptimo para silicio webOS
+const MAX_CACHE_BYTES = 48 * 1024 * 1024; // 48 MB: ~4 segmentos HD de 12 MB (MemAvailable TV ≈ 240 MB)
+// Conexiones persistentes (evita un handshake TLS por segmento en el ARMv7 del TV)
+const SEG_HTTP_AGENT = new http.Agent({ keepAlive: true, maxSockets: 8, keepAliveMsecs: 15000 });
+const SEG_HTTPS_AGENT = new https.Agent({ keepAlive: true, maxSockets: 8, keepAliveMsecs: 15000 });
+const SEG_TICK_MS = 700;               // frecuencia de evaluación del caudal de cada espejo
+const SEG_SLOW_RATE_BPS = 1500000;     // < 1.5 MB/s (12 Mbps) tras el periodo de gracia => espejo "lento", lanzar otro
+const SEG_CRAWL_RATE_BPS = 250000;     // < 250 KB/s con otro espejo vivo => abortar el espejo que se arrastra
+const SEG_GRACE_MS = 1400;             // gracia inicial (TLS + primer byte) antes de juzgar el caudal
+const SEG_MAX_PARALLEL = 3;            // máx. espejos simultáneos para el segmento que el reproductor está pidiendo
+const SEG_MAX_PARALLEL_PREFETCH = 2;   // máx. espejos simultáneos para segmentos adelantados
+const SEG_HARD_DEADLINE_MS = 28000;    // tope absoluto por segmento (jamás promesas colgadas)
+const SEG_IDLE_TIMEOUT_MS = 8000;      // socket sin bytes 8s => espejo descartado
+const SEG_PREFETCH_COUNT = 3;          // segmentos adelantados en RAM
+const SEG_MAX_INFLIGHT_PREFETCH = 3;   // no lanzar más prefetch si ya hay 3 segmentos descargándose (evita tormenta)
 const IN_FLIGHT_SEGMENTS = new Map(); // segUrl -> Promise<Buffer>
 let CURRENT_PLAYLIST_SEGMENTS = []; // active segment URLs in chronological order
 
@@ -150,7 +163,7 @@ function getMirrorCandidates(segUrl) {
             list.push(segUrl.replace('cdn6.ducvomes.com', 'cdn3.ducvomes.com'));
         }
         list.push(segUrl);
-        for (const fast of ['cdn2', 'cdn1', 'cdn3']) {
+        for (const fast of ['cdn2', 'cdn1', 'cdn5', 'cdn3']) {
             const alt = segUrl.replace(/cdn\d+\.ducvomes\.com/, fast + '.ducvomes.com');
             if (!list.includes(alt)) list.push(alt);
         }
@@ -160,58 +173,146 @@ function getMirrorCandidates(segUrl) {
     return list;
 }
 
-function fetchSegmentBinary(targetUrl, timeoutMs = 12000, retryCount = 1) {
+// Descarga un único espejo. Devuelve { promise, abort }. Rechaza ante status inválido, socket inactivo,
+// corte a mitad de cuerpo ('aborted'/'error') o cuerpo incompleto frente a Content-Length.
+function fetchSingleMirror(cand, redirectsLeft, progressRef) {
+    let req = null;
+    let aborted = false;
+    const progress = progressRef || { bytes: 0, startTs: Date.now() };
+    const promise = new Promise((resolve, reject) => {
+        try {
+            const parsed = url.parse(cand);
+            const isHttps = parsed.protocol === 'https:';
+            const client = isHttps ? https : http;
+            req = client.request({
+                hostname: parsed.hostname,
+                port: parsed.port || (isHttps ? 443 : 80),
+                path: parsed.path,
+                method: 'GET',
+                agent: isHttps ? SEG_HTTPS_AGENT : SEG_HTTP_AGENT,
+                headers: Object.assign({}, HEADERS, { 'Referer': 'https://jkanime.net/' }),
+                timeout: SEG_IDLE_TIMEOUT_MS
+            }, (res) => {
+                if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirectsLeft > 0) {
+                    res.resume();
+                    let redir = res.headers.location;
+                    if (!redir.startsWith('http')) redir = url.resolve(cand, redir);
+                    const sub = fetchSingleMirror(redir, redirectsLeft - 1, progress);
+                    req = { abort: sub.abort };
+                    return sub.promise.then(resolve, reject);
+                }
+                if (res.statusCode !== 200 && res.statusCode !== 206) {
+                    res.resume();
+                    return reject(new Error('HTTP ' + res.statusCode));
+                }
+                const expected = parseInt(res.headers['content-length'] || '0', 10) || 0;
+                const chunks = [];
+                let got = 0;
+                res.on('data', chunk => { chunks.push(chunk); got += chunk.length; progress.bytes = got; });
+                res.on('aborted', () => reject(new Error('aborted mid-body')));
+                res.on('error', (e) => reject(e));
+                res.on('end', () => {
+                    if (expected > 0 && got < expected) return reject(new Error('truncated ' + got + '/' + expected));
+                    if (got === 0) return reject(new Error('empty body'));
+                    resolve(Buffer.concat(chunks, got));
+                });
+            });
+            req.on('error', (e) => reject(e));
+            req.on('timeout', () => { try { req.abort(); } catch (e) {} reject(new Error('idle timeout')); });
+            req.end();
+        } catch (e) {
+            reject(e);
+        }
+    });
+    return {
+        promise,
+        progress,
+        abort: () => {
+            if (aborted) return;
+            aborted = true;
+            try { if (req) req.abort(); } catch (e) {}
+        }
+    };
+}
+
+// HEDGED MIRROR RACE (por caudal real): arranca el espejo principal y cada SEG_TICK_MS mide los bytes/s de cada
+// conexión. Si todas las conexiones vivas van por debajo de SEG_SLOW_RATE_BPS tras la gracia inicial, lanza el
+// siguiente espejo en paralelo; si una conexión se arrastra (< SEG_CRAWL_RATE_BPS) y hay otra viva, la aborta.
+// Gana la primera que complete. Medido en vivo: cualquier conexión al CDN puede caer al azar a 50–220 KB/s
+// mientras otro espejo entrega el mismo segmento de 12 MB en ~2.6 s.
+function fetchSegmentBinary(targetUrl, isPrefetch) {
     return new Promise((resolve, reject) => {
         const candidates = getMirrorCandidates(targetUrl);
-        let idx = 0;
+        const maxParallel = isPrefetch ? SEG_MAX_PARALLEL_PREFETCH : SEG_MAX_PARALLEL;
+        const running = [];
+        let nextIdx = 0;
+        let failures = 0;
+        let settled = false;
 
-        function tryNext() {
-            if (idx >= candidates.length) {
-                if (retryCount > 0) {
-                    return fetchSegmentBinary(targetUrl, timeoutMs, retryCount - 1).then(resolve).catch(reject);
-                }
-                return reject(new Error('All mirror candidates failed for ' + targetUrl));
+        const hardTimer = setTimeout(() => finish(new Error('Segment hard deadline ' + SEG_HARD_DEADLINE_MS + 'ms')), SEG_HARD_DEADLINE_MS);
+        const tickTimer = setInterval(evaluate, SEG_TICK_MS);
+
+        function finish(err, buf) {
+            if (settled) return;
+            settled = true;
+            clearTimeout(hardTimer);
+            clearInterval(tickTimer);
+            running.forEach(r => r.abort());
+            if (err) reject(err); else resolve(buf);
+        }
+
+        function rateOf(h) {
+            const elapsed = Date.now() - h.progress.startTs;
+            return elapsed > 0 ? (h.progress.bytes * 1000) / elapsed : 0;
+        }
+
+        function evaluate() {
+            if (settled) return;
+            const now = Date.now();
+            const alive = running.filter(r => !r.done);
+            const judged = alive.filter(r => now - r.progress.startTs >= SEG_GRACE_MS);
+            if (judged.length === 0) return;
+            const allSlow = alive.every(r => (now - r.progress.startTs >= SEG_GRACE_MS) && rateOf(r) < SEG_SLOW_RATE_BPS);
+            if (allSlow && alive.length < maxParallel && nextIdx < candidates.length) {
+                launch();
             }
-            const cand = candidates[idx++];
-            try {
-                const parsed = url.parse(cand);
-                const client = parsed.protocol === 'https:' ? https : http;
-                const opts = {
-                    hostname: parsed.hostname,
-                    port: parsed.port || (parsed.protocol === 'https:' ? 443 : 80),
-                    path: parsed.path,
-                    method: 'GET',
-                    headers: Object.assign({}, HEADERS, { 'Referer': 'https://jkanime.net/' }),
-                    timeout: timeoutMs
-                };
-
-                const req = client.request(opts, (res) => {
-                    if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-                        let redir = res.headers.location;
-                        if (!redir.startsWith('http')) redir = url.resolve(cand, redir);
-                        return fetchSegmentBinary(redir, timeoutMs, retryCount).then(resolve).catch(() => tryNext());
+            // Abortar conexiones que se arrastran si hay al menos otra viva más rápida
+            if (alive.length >= 2) {
+                const best = alive.reduce((a, b) => (rateOf(a) >= rateOf(b) ? a : b));
+                alive.forEach(r => {
+                    if (r !== best && now - r.progress.startTs >= SEG_GRACE_MS * 2 && rateOf(r) < SEG_CRAWL_RATE_BPS && rateOf(best) > rateOf(r) * 3) {
+                        r.done = true;
+                        r.abort();
                     }
-                    if (res.statusCode !== 200 && res.statusCode !== 206) {
-                        return tryNext();
-                    }
-                    const chunks = [];
-                    res.on('data', chunk => chunks.push(chunk));
-                    res.on('end', () => resolve(Buffer.concat(chunks)));
                 });
-
-                req.on('error', () => tryNext());
-                req.on('timeout', () => { req.abort(); tryNext(); });
-                req.end();
-            } catch (e) {
-                tryNext();
             }
         }
 
-        tryNext();
+        function launch() {
+            if (settled || nextIdx >= candidates.length) return;
+            const cand = candidates[nextIdx++];
+            const handle = fetchSingleMirror(cand, 3);
+            handle.done = false;
+            running.push(handle);
+            handle.promise.then((buf) => {
+                handle.done = true;
+                finish(null, buf);
+            }, () => {
+                handle.done = true;
+                failures++;
+                if (settled) return;
+                const stillAlive = running.some(r => !r.done);
+                if (!stillAlive && nextIdx >= candidates.length) return finish(new Error('All mirror candidates failed for ' + targetUrl));
+                // Fallo rápido: lanzar el siguiente espejo de inmediato
+                if (running.filter(r => !r.done).length < maxParallel) launch();
+            });
+        }
+
+        launch();
     });
 }
 
-async function getOrFetchSegment(segUrl) {
+async function getOrFetchSegment(segUrl, isPrefetch) {
     if (RAM_SEGMENT_CACHE.has(segUrl)) {
         return { buf: RAM_SEGMENT_CACHE.get(segUrl), fromCache: true };
     }
@@ -220,7 +321,7 @@ async function getOrFetchSegment(segUrl) {
         return { buf, fromCache: true };
     }
 
-    const p = fetchSegmentBinary(segUrl).then(buf => {
+    const p = fetchSegmentBinary(segUrl, !!isPrefetch).then(buf => {
         IN_FLIGHT_SEGMENTS.delete(segUrl);
         // Evict oldest if exceeding RAM budget
         while (TOTAL_CACHE_BYTES + buf.length > MAX_CACHE_BYTES && RAM_SEGMENT_CACHE.size > 0) {
@@ -250,9 +351,10 @@ function triggerPrefetchNext(currentUrl, count = 5) {
     const start = idx + 1;
     const end = Math.min(CURRENT_PLAYLIST_SEGMENTS.length, start + count);
     for (let i = start; i < end; i++) {
+        if (IN_FLIGHT_SEGMENTS.size >= SEG_MAX_INFLIGHT_PREFETCH + 1) break;
         const nextUrl = CURRENT_PLAYLIST_SEGMENTS[i];
         if (!RAM_SEGMENT_CACHE.has(nextUrl) && !IN_FLIGHT_SEGMENTS.has(nextUrl)) {
-            getOrFetchSegment(nextUrl).catch(() => {});
+            getOrFetchSegment(nextUrl, true).catch(() => {});
         }
     }
 }
@@ -3970,8 +4072,9 @@ const server = http.createServer(async (req, res) => {
         }
 
         try {
+            // Prefetch en paralelo a la descarga actual (no esperar a que termine el segmento pedido)
+            triggerPrefetchNext(segUrl, SEG_PREFETCH_COUNT);
             const { buf, fromCache } = await getOrFetchSegment(segUrl);
-            triggerPrefetchNext(segUrl, 2);
 
             res.writeHead(200, {
                 'Content-Type': segUrl.includes('.mp4') ? 'video/mp4' : 'video/mp2t',
