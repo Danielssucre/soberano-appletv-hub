@@ -4601,9 +4601,398 @@ const server = http.createServer(async (req, res) => {
         }
     }
 
+    // 12. SOBERANO LIVE TV / IPTV AGGREGATOR & ZERO-COPY LIVE HLS PROXY (100% Node 8.12 Safe)
+    if (parsed.pathname === '/api/iptv/custom') {
+        const customFile = path.join(SUBTITLES_DIR, 'custom_iptv_url.txt');
+        const newUrl = String(parsed.query.url || '').trim();
+        if (newUrl && /^https?:\/\//i.test(newUrl)) {
+            try {
+                if (!fs.existsSync(SUBTITLES_DIR)) fs.mkdirSync(SUBTITLES_DIR);
+                fs.writeFileSync(customFile, newUrl, 'utf8');
+                if (global.SOBERANO_IPTV_CACHE) global.SOBERANO_IPTV_CACHE.delete('custom');
+            } catch (eCw) {}
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*' });
+            return res.end(JSON.stringify({ status: 'ok', url: newUrl }));
+        }
+        let saved = '';
+        try {
+            if (fs.existsSync(customFile)) saved = fs.readFileSync(customFile, 'utf8').trim();
+        } catch (eCr) {}
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*' });
+        return res.end(JSON.stringify({ status: 'ok', url: saved }));
+    }
+
+    if (parsed.pathname === '/api/iptv/channels') {
+        const cat = String(parsed.query.cat || 'co').toLowerCase().trim();
+        const q = String(parsed.query.q || '').toLowerCase().trim();
+        const page = Math.max(1, parseInt(parsed.query.page || '1', 10) || 1);
+        const limit = Math.min(100, Math.max(12, parseInt(parsed.query.limit || '48', 10) || 48));
+        try {
+            const list = await getIptvChannelsByCategory(cat);
+            let filtered = list;
+            if (q) {
+                filtered = list.filter((ch) => {
+                    const hay = (ch.name + ' ' + ch.group + ' ' + ch.source).toLowerCase();
+                    return hay.indexOf(q) !== -1;
+                });
+            }
+            const total = filtered.length;
+            const totalPages = Math.max(1, Math.ceil(total / limit));
+            const start = (page - 1) * limit;
+            const slice = filtered.slice(start, start + limit);
+            res.writeHead(200, {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Access-Control-Allow-Origin': '*',
+                'Cache-Control': 'no-cache'
+            });
+            return res.end(JSON.stringify({
+                status: 'ok',
+                cat: cat,
+                q: q,
+                total: total,
+                page: page,
+                totalPages: totalPages,
+                channels: slice
+            }));
+        } catch (eIptv) {
+            res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*' });
+            return res.end(JSON.stringify({ status: 'error', message: eIptv.message, channels: [] }));
+        }
+    }
+
+    if (parsed.pathname === '/api/iptv/live.m3u8') {
+        const targetUrl = parsed.query.url;
+        const customUa = parsed.query.ua || '';
+        const customRef = parsed.query.ref || '';
+        if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
+            res.writeHead(400);
+            return res.end('Missing valid url');
+        }
+        try {
+            const hdrs = { 'Accept': '*/*' };
+            if (customUa) hdrs['User-Agent'] = customUa;
+            if (customRef) hdrs['Referer'] = customRef;
+            const fetched = await fetchIptvPlaylistText(targetUrl, hdrs, 9000);
+            const finalUrl = fetched.finalUrl || targetUrl;
+            const targetParsed = url.parse(finalUrl);
+            const baseUrl = `${targetParsed.protocol}//${targetParsed.host}${path.dirname(targetParsed.pathname)}/`;
+            const uaQ = customUa ? `&ua=${encodeURIComponent(customUa)}` : '';
+            const refQ = customRef ? `&ref=${encodeURIComponent(customRef)}` : '';
+            const lines = String(fetched.body || '').replace(/\r/g, '').split('\n');
+            const isMaster = fetched.body.indexOf('#EXT-X-STREAM-INF') !== -1;
+
+            const rewritten = lines.map((line) => {
+                const trimmed = line.trim();
+                if (!trimmed) return line;
+                if (trimmed.startsWith('#')) {
+                    // Reescribir URI="..." en etiquetas EXT-X-KEY / EXT-X-MEDIA si existen
+                    if (trimmed.indexOf('URI="') !== -1) {
+                        return line.replace(/URI="([^"]+)"/g, (match, uVal) => {
+                            let absU = uVal;
+                            if (!/^https?:\/\//i.test(absU)) absU = url.resolve(baseUrl, uVal);
+                            const ep = /\.m3u8(\?|$)/i.test(absU) ? '/api/iptv/live.m3u8' : '/api/iptv/seg';
+                            return `URI="${hostBase}${ep}?url=${encodeURIComponent(absU)}${uaQ}${refQ}"`;
+                        });
+                    }
+                    return line;
+                }
+                let absUrl = trimmed;
+                if (!/^https?:\/\//i.test(absUrl)) absUrl = url.resolve(baseUrl, trimmed);
+                if (isMaster || /\.m3u8(\?|$)/i.test(absUrl)) {
+                    return `${hostBase}/api/iptv/live.m3u8?url=${encodeURIComponent(absUrl)}${uaQ}${refQ}`;
+                }
+                return `${hostBase}/api/iptv/seg?url=${encodeURIComponent(absUrl)}${uaQ}${refQ}`;
+            }).join('\n');
+
+            res.writeHead(200, {
+                'Content-Type': 'application/vnd.apple.mpegurl',
+                'Access-Control-Allow-Origin': '*',
+                'Cache-Control': 'no-store'
+            });
+            return res.end(rewritten);
+        } catch (eLive) {
+            res.writeHead(502, { 'Content-Type': 'text/plain', 'Access-Control-Allow-Origin': '*' });
+            return res.end('Live IPTV m3u8 error: ' + eLive.message);
+        }
+    }
+
+    if (parsed.pathname === '/api/iptv/seg') {
+        const segUrl = parsed.query.url;
+        const customUa = parsed.query.ua || '';
+        const customRef = parsed.query.ref || '';
+        if (!segUrl || !/^https?:\/\//i.test(segUrl)) {
+            res.writeHead(400);
+            return res.end('Missing valid url');
+        }
+        return pipeIptvSegmentDirect(segUrl, customUa, customRef, res, 4);
+    }
+
     res.writeHead(404, { 'Content-Type': 'text/plain' });
     res.end('Not found');
 });
+
+// ==============================================================================
+// IPTV LIVE TV ENGINE HELPERS (GitHub Sources + M3U Parser + Direct Live Pipe)
+// ==============================================================================
+global.SOBERANO_IPTV_CACHE = new Map();
+const IPTV_SOURCE_MAP = {
+    co: [
+        { name: 'Colombia (m3u.cl)', url: 'https://www.m3u.cl/lista/CO.m3u' },
+        { name: 'Colombia (iptv-org)', url: 'https://iptv-org.github.io/iptv/countries/co.m3u' }
+    ],
+    spa: [
+        { name: 'Español (iptv-org)', url: 'https://iptv-org.github.io/iptv/languages/spa.m3u' }
+    ],
+    sports: [
+        { name: 'Deportes (iptv-org)', url: 'https://iptv-org.github.io/iptv/categories/sports.m3u' }
+    ],
+    pluto: [
+        { name: 'Pluto TV HD', url: 'https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plutotv_all.m3u' }
+    ],
+    tdt: [
+        { name: 'TDTChannels', url: 'https://www.tdtchannels.com/lists/tv.m3u8' }
+    ],
+    freetv: [
+        { name: 'Free-TV Curado', url: 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8' }
+    ]
+};
+
+function fetchIptvPlaylistText(targetUrl, customHeaders, timeoutMs, redirectsLeft) {
+    const maxRedir = typeof redirectsLeft === 'number' ? redirectsLeft : 5;
+    return new Promise((resolve, reject) => {
+        let settled = false;
+        let req = null;
+        const timer = setTimeout(() => {
+            if (!settled) {
+                settled = true;
+                try { if (req) req.abort(); } catch (e) {}
+                reject(new Error('IPTV Timeout'));
+            }
+        }, timeoutMs || 10000);
+        try {
+            const u = url.parse(targetUrl);
+            const isHttps = u.protocol === 'https:';
+            const client = isHttps ? https : http;
+            const hdrs = Object.assign({
+                'User-Agent': HEADERS['User-Agent'],
+                'Accept': '*/*'
+            }, customHeaders || {});
+            req = client.request({
+                hostname: u.hostname,
+                port: u.port || (isHttps ? 443 : 80),
+                path: u.path,
+                method: 'GET',
+                agent: isHttps ? SEG_HTTPS_AGENT : SEG_HTTP_AGENT,
+                headers: hdrs,
+                timeout: timeoutMs || 10000
+            }, (res) => {
+                if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && maxRedir > 0) {
+                    clearTimeout(timer);
+                    res.resume();
+                    let nextU = res.headers.location;
+                    if (!/^https?:\/\//i.test(nextU)) nextU = url.resolve(targetUrl, nextU);
+                    if (!settled) {
+                        settled = true;
+                        fetchIptvPlaylistText(nextU, customHeaders, timeoutMs, maxRedir - 1).then(resolve, reject);
+                    }
+                    return;
+                }
+                if (res.statusCode !== 200 && res.statusCode !== 206) {
+                    clearTimeout(timer);
+                    res.resume();
+                    if (!settled) { settled = true; reject(new Error('HTTP ' + res.statusCode)); }
+                    return;
+                }
+                const chunks = [];
+                res.on('data', (c) => chunks.push(c));
+                res.on('end', () => {
+                    clearTimeout(timer);
+                    if (!settled) {
+                        settled = true;
+                        resolve({ body: Buffer.concat(chunks).toString('utf8'), finalUrl: targetUrl });
+                    }
+                });
+                res.on('error', (e) => {
+                    clearTimeout(timer);
+                    if (!settled) { settled = true; reject(e); }
+                });
+            });
+            req.on('error', (e) => { clearTimeout(timer); if (!settled) { settled = true; reject(e); } });
+            req.on('timeout', () => { try { req.abort(); } catch (e) {} });
+            req.end();
+        } catch (e) {
+            clearTimeout(timer);
+            if (!settled) { settled = true; reject(e); }
+        }
+    });
+}
+
+function parseM3uEntries(m3uText, sourceName) {
+    const lines = String(m3uText || '').replace(/\r/g, '').split('\n');
+    const items = [];
+    let curMeta = null;
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (!line) continue;
+        if (line.startsWith('#EXTINF:')) {
+            const commaIdx = line.lastIndexOf(',');
+            const name = (commaIdx !== -1 ? line.slice(commaIdx + 1) : 'Canal En Vivo').trim();
+            const logoM = line.match(/tvg-logo="([^"]*)"/i);
+            const grpM = line.match(/group-title="([^"]*)"/i);
+            const idM = line.match(/tvg-id="([^"]*)"/i);
+            curMeta = {
+                id: idM ? idM[1].trim() : '',
+                name: name || 'Canal En Vivo',
+                logo: logoM ? logoM[1].trim() : '',
+                group: grpM ? grpM[1].trim() : sourceName,
+                ua: '',
+                ref: ''
+            };
+        } else if (line.startsWith('#EXTVLCOPT:') && curMeta) {
+            const uaM = line.match(/http-user-agent=(.+)$/i);
+            const refM = line.match(/http-referrer=(.+)$/i);
+            if (uaM) curMeta.ua = uaM[1].trim();
+            if (refM) curMeta.ref = refM[1].trim();
+        } else if (!line.startsWith('#') && curMeta) {
+            if (/^https?:\/\//i.test(line)) {
+                items.push({
+                    id: curMeta.id,
+                    name: curMeta.name,
+                    logo: curMeta.logo,
+                    group: curMeta.group || sourceName,
+                    source: sourceName,
+                    url: line,
+                    ua: curMeta.ua,
+                    ref: curMeta.ref
+                });
+            }
+            curMeta = null;
+        }
+    }
+    return items;
+}
+
+async function getIptvChannelsByCategory(cat) {
+    const now = Date.now();
+    const cached = global.SOBERANO_IPTV_CACHE.get(cat);
+    if (cached && (now - cached.ts < 1800000)) {
+        return cached.channels;
+    }
+
+    let sources = IPTV_SOURCE_MAP[cat];
+    if (cat === 'custom') {
+        const customFile = path.join(SUBTITLES_DIR, 'custom_iptv_url.txt');
+        let customUrl = '';
+        try {
+            if (fs.existsSync(customFile)) customUrl = fs.readFileSync(customFile, 'utf8').trim();
+        } catch (e) {}
+        sources = customUrl ? [{ name: 'Mi Lista M3U', url: customUrl }] : [];
+    }
+    if (!sources || sources.length === 0) return [];
+
+    const results = await safeAll(sources.map(async (src) => {
+        try {
+            const fetched = await fetchIptvPlaylistText(src.url, {}, 12000);
+            return parseM3uEntries(fetched.body, src.name);
+        } catch (e) {
+            return [];
+        }
+    }));
+
+    const dedup = new Map();
+    for (let r = 0; r < results.length; r++) {
+        const arr = results[r] || [];
+        for (let i = 0; i < arr.length; i++) {
+            const it = arr[i];
+            // En Pluto TV global, priorizar canales en español/Latam si hay demasiados, conservando todos ordenados
+            const normKey = it.name.toLowerCase().replace(/\s*\([^)]*\)/g, '').replace(/[^a-z0-9áéíóúñ]/g, '');
+            if (!normKey) continue;
+            if (!dedup.has(normKey)) {
+                dedup.set(normKey, {
+                    id: it.id || normKey,
+                    name: it.name,
+                    logo: it.logo,
+                    group: it.group,
+                    source: it.source,
+                    streams: [{ url: it.url, source: it.source, ua: it.ua, ref: it.ref }]
+                });
+            } else {
+                const ex = dedup.get(normKey);
+                if (!ex.logo && it.logo) ex.logo = it.logo;
+                const dupUrl = ex.streams.some(s => s.url === it.url);
+                if (!dupUrl && ex.streams.length < 4) {
+                    ex.streams.push({ url: it.url, source: it.source, ua: it.ua, ref: it.ref });
+                }
+            }
+        }
+    }
+
+    let channels = Array.from(dedup.values());
+    if (cat === 'pluto') {
+        // Poner primero canales Pluto TV en español/Latam (es/mx/ar/cl/co)
+        channels.sort((a, b) => {
+            const aEs = /\b(es|latam|mx|ar|co|cine|pel[ií]culas|novelas|noticias|deportes|anime|comedia)\b/i.test(a.name + ' ' + a.group) ? 1 : 0;
+            const bEs = /\b(es|latam|mx|ar|co|cine|pel[ií]culas|novelas|noticias|deportes|anime|comedia)\b/i.test(b.name + ' ' + b.group) ? 1 : 0;
+            return bEs - aEs;
+        });
+    }
+
+    global.SOBERANO_IPTV_CACHE.set(cat, { ts: now, channels: channels });
+    return channels;
+}
+
+function pipeIptvSegmentDirect(segUrl, customUa, customRef, clientRes, redirectsLeft) {
+    try {
+        const u = url.parse(segUrl);
+        const isHttps = u.protocol === 'https:';
+        const client = isHttps ? https : http;
+        const hdrs = {
+            'User-Agent': customUa || HEADERS['User-Agent'],
+            'Accept': '*/*'
+        };
+        if (customRef) hdrs['Referer'] = customRef;
+        const req = client.request({
+            hostname: u.hostname,
+            port: u.port || (isHttps ? 443 : 80),
+            path: u.path,
+            method: 'GET',
+            agent: isHttps ? SEG_HTTPS_AGENT : SEG_HTTP_AGENT,
+            headers: hdrs,
+            timeout: 10000
+        }, (upRes) => {
+            if (upRes.statusCode >= 300 && upRes.statusCode < 400 && upRes.headers.location && redirectsLeft > 0) {
+                upRes.resume();
+                let nextU = upRes.headers.location;
+                if (!/^https?:\/\//i.test(nextU)) nextU = url.resolve(segUrl, nextU);
+                return pipeIptvSegmentDirect(nextU, customUa, customRef, clientRes, redirectsLeft - 1);
+            }
+            const outHdrs = {
+                'Content-Type': upRes.headers['content-type'] || 'video/mp2t',
+                'Access-Control-Allow-Origin': '*',
+                'Cache-Control': 'no-store'
+            };
+            if (upRes.headers['content-length']) outHdrs['Content-Length'] = upRes.headers['content-length'];
+            clientRes.writeHead(upRes.statusCode || 200, outHdrs);
+            upRes.pipe(clientRes);
+        });
+        req.on('socket', (s) => { try { s.setNoDelay(true); } catch (e) {} });
+        req.on('timeout', () => { try { req.abort(); } catch (e) {} });
+        req.on('error', (err) => {
+            if (!clientRes.headersSent) {
+                clientRes.writeHead(502, { 'Content-Type': 'text/plain', 'Access-Control-Allow-Origin': '*' });
+                clientRes.end('Live seg error: ' + err.message);
+            } else {
+                try { clientRes.end(); } catch (e) {}
+            }
+        });
+        req.end();
+    } catch (e) {
+        if (!clientRes.headersSent) {
+            clientRes.writeHead(502);
+            clientRes.end('Live seg exception: ' + e.message);
+        }
+    }
+}
 
 server.keepAliveTimeout = 65000;
 server.on('connection', (sock) => {
