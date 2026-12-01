@@ -4735,22 +4735,24 @@ const server = http.createServer(async (req, res) => {
 // IPTV LIVE TV ENGINE HELPERS (GitHub Sources + M3U Parser + Direct Live Pipe)
 // ==============================================================================
 global.SOBERANO_IPTV_CACHE = new Map();
+const IPTV_HTTPS_AGENT = new https.Agent({ keepAlive: true, maxSockets: 12, maxFreeSockets: 4, keepAliveMsecs: 15000, rejectUnauthorized: false });
+const IPTV_HTTP_AGENT = new http.Agent({ keepAlive: true, maxSockets: 12, maxFreeSockets: 4, keepAliveMsecs: 15000 });
 const IPTV_SOURCE_MAP = {
+    pluto: [
+        { name: 'Pluto TV HD', url: 'https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plutotv_all.m3u' }
+    ],
+    tdt: [
+        { name: 'TDTChannels', url: 'https://www.tdtchannels.com/lists/tv.m3u8' }
+    ],
     co: [
-        { name: 'Colombia (m3u.cl)', url: 'https://www.m3u.cl/lista/CO.m3u' },
-        { name: 'Colombia (iptv-org)', url: 'https://iptv-org.github.io/iptv/countries/co.m3u' }
+        { name: 'Colombia (iptv-org)', url: 'https://iptv-org.github.io/iptv/countries/co.m3u' },
+        { name: 'Colombia (m3u.cl)', url: 'https://www.m3u.cl/lista/CO.m3u' }
     ],
     spa: [
         { name: 'Español (iptv-org)', url: 'https://iptv-org.github.io/iptv/languages/spa.m3u' }
     ],
     sports: [
         { name: 'Deportes (iptv-org)', url: 'https://iptv-org.github.io/iptv/categories/sports.m3u' }
-    ],
-    pluto: [
-        { name: 'Pluto TV HD', url: 'https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plutotv_all.m3u' }
-    ],
-    tdt: [
-        { name: 'TDTChannels', url: 'https://www.tdtchannels.com/lists/tv.m3u8' }
     ],
     freetv: [
         { name: 'Free-TV Curado', url: 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8' }
@@ -4777,15 +4779,17 @@ function fetchIptvPlaylistText(targetUrl, customHeaders, timeoutMs, redirectsLef
                 'User-Agent': HEADERS['User-Agent'],
                 'Accept': '*/*'
             }, customHeaders || {});
-            req = client.request({
+            const reqOpts = {
                 hostname: u.hostname,
                 port: u.port || (isHttps ? 443 : 80),
                 path: u.path,
                 method: 'GET',
-                agent: isHttps ? SEG_HTTPS_AGENT : SEG_HTTP_AGENT,
+                agent: isHttps ? IPTV_HTTPS_AGENT : IPTV_HTTP_AGENT,
                 headers: hdrs,
                 timeout: timeoutMs || 10000
-            }, (res) => {
+            };
+            if (isHttps) reqOpts.rejectUnauthorized = false;
+            req = client.request(reqOpts, (res) => {
                 if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && maxRedir > 0) {
                     clearTimeout(timer);
                     res.resume();
@@ -4951,15 +4955,17 @@ function pipeIptvSegmentDirect(segUrl, customUa, customRef, clientRes, redirects
             'Accept': '*/*'
         };
         if (customRef) hdrs['Referer'] = customRef;
-        const req = client.request({
+        const reqOpts = {
             hostname: u.hostname,
             port: u.port || (isHttps ? 443 : 80),
             path: u.path,
             method: 'GET',
-            agent: isHttps ? SEG_HTTPS_AGENT : SEG_HTTP_AGENT,
+            agent: isHttps ? IPTV_HTTPS_AGENT : IPTV_HTTP_AGENT,
             headers: hdrs,
             timeout: 10000
-        }, (upRes) => {
+        };
+        if (isHttps) reqOpts.rejectUnauthorized = false;
+        const req = client.request(reqOpts, (upRes) => {
             if (upRes.statusCode >= 300 && upRes.statusCode < 400 && upRes.headers.location && redirectsLeft > 0) {
                 upRes.resume();
                 let nextU = upRes.headers.location;
