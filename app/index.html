@@ -15305,14 +15305,12 @@
                 const isWebOS = !!(window.webOS || /Web0S/i.test(navigator.userAgent));
                 hlsPlayer = new Hls({
                     lowLatencyMode: false,
-                    liveSyncDurationCount: 4,
-                    liveMaxLatencyDurationCount: 8,
-                    liveDurationInfinity: true,
-                    maxBufferLength: 24,
-                    maxMaxBufferLength: 45,
+                    liveSyncDurationCount: 2,
+                    liveMaxLatencyDurationCount: 6,
+                    maxBufferLength: 20,
+                    maxMaxBufferLength: 40,
                     maxBufferSize: 24 * 1024 * 1024,
                     backBufferLength: 10,
-                    startFragPrefetch: true,
                     maxBufferHole: 1.5,
                     nudgeOffset: 0.25,
                     nudgeMaxRetry: 8,
@@ -15322,8 +15320,7 @@
                     fragLoadingMaxRetry: 3,
                     manifestLoadingTimeOut: 8000,
                     manifestLoadingMaxRetry: 2,
-                    enableWorker: !isWebOS,
-                    progressive: true
+                    enableWorker: !isWebOS
                 });
                 hlsPlayer.loadSource(targetLiveUrl);
                 hlsPlayer.attachMedia(video);
