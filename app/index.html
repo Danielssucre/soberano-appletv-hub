@@ -15222,7 +15222,7 @@
             grid.innerHTML = html;
         }
 
-        function playLiveTvChannel(chIdx, streamIdx = 0, forceTvProxy = false) {
+        function playLiveTvChannel(chIdx, streamIdx = 0, forceTvProxy = false, forceTranscode = false) {
             const ch = liveTvCurrentChannels[chIdx];
             if (!ch || !ch.streams || ch.streams.length === 0) {
                 showToast('⚠️ Canal sin señal disponible');
@@ -15256,7 +15256,8 @@
             const uaQ = st.ua ? `&ua=${encodeURIComponent(st.ua)}` : '';
             const refQ = st.ref ? `&ref=${encodeURIComponent(st.ref)}` : '';
 
-            // Enrutamiento 3-Niveles Zero-Lag (Consejo A+B+C+D):
+            // Enrutamiento 4-Niveles Zero-Lag (Consejo A+B+C+D + M3 JIT Codec Fix):
+            // 0. M3-TRANSCODE / M3-AUDIO-FIX si el canal usa MPEG2/MP2/AC3 incompatible con Chrome 68 MSE
             // 1. Nivel 2 (Mac M3 LAN Turbo :9097) prioritario si online (0% TV CPU, DVR Trim + RAM Prefetch)
             // 2. Nivel 1 (Direct-CORS) si Mac offline y corsOk && !ua && !ref && !isDvr && !blacklisted
             // 3. Nivel 3 (TV :9099 autónomo con DVR Trim + gzip + abort-on-close)
@@ -15265,7 +15266,11 @@
             let streamHost = '';
             try { streamHost = new URL(st.url).hostname; } catch (eU) {}
 
-            if (!forceTvProxy && liveTvMacTurboHost) {
+            if (!forceTvProxy && liveTvMacTurboHost && (forceTranscode || st.needsTranscode)) {
+                const tMode = (st.audioOnlyTranscode && !forceTranscode) ? 'audio' : 'full';
+                targetLiveUrl = `http://${liveTvMacTurboHost}:9097/api/iptv/transcode.m3u8?url=${encodeURIComponent(st.url)}&mode=${tMode}`;
+                transportMode = tMode === 'audio' ? 'M3-AUDIO-FIX' : 'M3-TRANSCODE';
+            } else if (!forceTvProxy && liveTvMacTurboHost) {
                 targetLiveUrl = `http://${liveTvMacTurboHost}:9097/api/iptv/live.m3u8?url=${encodeURIComponent(st.url)}${uaQ}${refQ}`;
                 transportMode = 'M3-TURBO';
             } else if (!forceTvProxy && st.corsOk && !st.ua && !st.ref && !st.isDvr && streamHost && !liveTvDirectBlacklist.has(streamHost)) {
@@ -15359,6 +15364,12 @@
                         return;
                     }
                     if (data.type === Hls.ErrorTypes.MEDIA_ERROR && hlsPlayer) {
+                        // Si el canal tiene códec incompatible con Chrome 68 (mpeg2/mp2/ac3) y Mac M3 está activo, auto-escalar a M3-TRANSCODE
+                        if (liveTvMacTurboHost && !forceTranscode && transportMode !== 'M3-TRANSCODE') {
+                            showToast(`⚡ Adaptando códec en Mac M3 para ${ch.name}...`);
+                            playLiveTvChannel(chIdx, streamIdx, false, true);
+                            return;
+                        }
                         const now = Date.now();
                         liveTvMediaRecoveryHistory = liveTvMediaRecoveryHistory.filter(ts => now - ts < 30000);
                         if (liveTvMediaRecoveryHistory.length < 2) {
