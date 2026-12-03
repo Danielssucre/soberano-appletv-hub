@@ -4307,6 +4307,9 @@
                 .livetv-card:focus, .livetv-card.tv-focused { transform:scale3d(1.03,1.03,1); border-color:#ffffff; outline:3px solid #ffffff; outline-offset:-3px; background:#2c2c2e; }
                 .livetv-logo-box { height:68px; display:flex; align-items:center; justify-content:center; background:#0d0d0f; border-radius:10px; padding:6px; overflow:hidden; }
                 .livetv-logo-box img { max-height:56px; max-width:120px; object-fit:contain; }
+                body.webos-tv .player-osd.hidden { visibility:hidden !important; background:none !important; pointer-events:none !important; }
+                body.webos-tv .scrubber-ram-fill, body.webos-tv .scrubber-thumb { box-shadow:none !important; transition:none !important; }
+                body.webos-tv .hero-backdrop { filter:none !important; }
                 .livetv-logo-fallback { font-size:28px; font-weight:800; color:#8e8e93; }
                 .livetv-name { font-size:15px; font-weight:700; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
                 .livetv-meta { font-size:12px; color:#aeaeb2; display:flex; align-items:center; justify-content:space-between; gap:6px; }
@@ -10997,13 +11000,20 @@
         function initClock() {
             const clockEl = document.getElementById('liveClock');
             if (!clockEl) return;
+            let lastTimeStr = '';
             function update() {
+                const pm = document.getElementById('playerModal');
+                if (pm && pm.classList.contains('active')) return;
                 const now = new Date();
                 const h = String(now.getHours()).padStart(2, '0');
                 const m = String(now.getMinutes()).padStart(2, '0');
-                if (clockEl) clockEl.textContent = `${h}:${m}`;
+                const str = `${h}:${m}`;
+                if (str !== lastTimeStr) {
+                    lastTimeStr = str;
+                    clockEl.textContent = str;
+                }
             }
-            setInterval(update, 1000);
+            setInterval(update, 5000);
             update();
         }
 
@@ -13238,6 +13248,7 @@
         }
 
         video.addEventListener('timeupdate', () => {
+            if (typeof liveTvActiveIndex === 'number' && liveTvActiveIndex >= 0) return;
             const cur = video ? (video.currentTime || 0) : 0;
             const dur = getEffectiveVideoDuration();
             if (dur > 0) {
@@ -14300,17 +14311,35 @@
 
             getFocusableElements() {
                 const root = this.getActiveContext();
-                const elements = Array.from(root.querySelectorAll(this.focusableSelector));
-                return elements.filter(el => {
-                    if (el.disabled || el.getAttribute('aria-hidden') === 'true') return false;
-                    if (el.offsetParent === null && el !== document.activeElement) return false;
-                    // Evitar doble foco en elementos hijos dentro de tarjetas/filas ya enfocables
-                    if (el.parentElement && el.parentElement.closest('.tv-card, .tv-poster-card, .catalog-card, .ep-row-card, .soberano-torrent-item')) return false;
-                    const cs = getComputedStyle(el);
-                    if (cs.visibility === 'hidden' || cs.display === 'none' || cs.opacity === '0') return false;
+                let elements = [];
+                if (root === document.body) {
+                    const hdr = document.querySelector('header');
+                    if (hdr) elements.push(...hdr.querySelectorAll(this.focusableSelector));
+                    const secCont = document.getElementById('sectionContinue');
+                    if (secCont && secCont.style.display !== 'none') elements.push(...secCont.querySelectorAll(this.focusableSelector));
+                    const views = ['viewAnime', 'viewMovies', 'viewSeries', 'viewSoberano', 'viewLiveTv'];
+                    for (let i = 0; i < views.length; i++) {
+                        const v = document.getElementById(views[i]);
+                        if (v && v.style.display !== 'none') {
+                            elements.push(...v.querySelectorAll(this.focusableSelector));
+                        }
+                    }
+                } else {
+                    elements = Array.from(root.querySelectorAll(this.focusableSelector));
+                }
+                const out = [];
+                for (let i = 0; i < elements.length; i++) {
+                    const el = elements[i];
+                    if (el.disabled || el.getAttribute('aria-hidden') === 'true') continue;
+                    if (el.offsetParent === null && el !== document.activeElement) continue;
+                    if (el.parentElement && el.parentElement.closest('.tv-card, .tv-poster-card, .catalog-card, .ep-row-card, .soberano-torrent-item, .livetv-card')) continue;
                     const rect = el.getBoundingClientRect();
-                    return rect.width > 5 && rect.height > 5;
-                });
+                    if (rect.width > 5 && rect.height > 5) {
+                        el._navRect = rect;
+                        out.push(el);
+                    }
+                }
+                return out;
             },
 
             getCenter(rect) {
@@ -14339,7 +14368,7 @@
                     return;
                 }
 
-                const currentRect = active.getBoundingClientRect();
+                const currentRect = active._navRect || active.getBoundingClientRect();
                 const currentCenter = this.getCenter(currentRect);
                 const isVert = (direction === 'down' || direction === 'up');
 
@@ -14349,7 +14378,7 @@
                     for (let i = 0; i < pool.length; i++) {
                         const cand = pool[i];
                         if (cand === active) continue;
-                        const rect = cand.getBoundingClientRect();
+                        const rect = cand._navRect || cand.getBoundingClientRect();
                         const center = this.getCenter(rect);
                         const dx = center.x - currentCenter.x;
                         const dy = center.y - currentCenter.y;
@@ -14655,14 +14684,16 @@
                         return;
                     }
 
-                    // Canales Ch+ / Ch- en el control remoto para cambiar de episodio directamente
+                    // Canales Ch+ / Ch- en el control remoto (Zapping en Live TV o episodio en Series/Anime)
                     if (e.keyCode === 33) {
                         e.preventDefault();
-                        playAdjacentEpisode(-1);
+                        if (typeof liveTvActiveIndex === 'number' && liveTvActiveIndex >= 0) zapLiveTvChannel(1);
+                        else playAdjacentEpisode(-1);
                         return;
                     } else if (e.keyCode === 34) {
                         e.preventDefault();
-                        playAdjacentEpisode(1);
+                        if (typeof liveTvActiveIndex === 'number' && liveTvActiveIndex >= 0) zapLiveTvChannel(-1);
+                        else playAdjacentEpisode(1);
                         return;
                     }
 
@@ -15068,6 +15099,50 @@
         let liveTvMacTurboHost = null;
         const liveTvDirectBlacklist = new Set();
         let liveTvMediaRecoveryHistory = [];
+        let liveTvPrewarmTimer = null;
+        let liveTvNextPrewarmTimer = null;
+        const liveTvPrewarmCache = new Map();
+
+        function cancelLiveTvPrewarm() {
+            if (liveTvPrewarmTimer) { clearTimeout(liveTvPrewarmTimer); liveTvPrewarmTimer = null; }
+            if (liveTvNextPrewarmTimer) { clearTimeout(liveTvNextPrewarmTimer); liveTvNextPrewarmTimer = null; }
+        }
+
+        async function prewarmLiveTvChannel(chIdx) {
+            if (!liveTvMacTurboHost) return;
+            const ch = liveTvCurrentChannels[chIdx];
+            const st = ch && ch.streams && ch.streams[0];
+            if (!st || !st.url || st.needsTranscode) return;
+            const uaQ = st.ua ? `&ua=${encodeURIComponent(st.ua)}` : '';
+            const refQ = st.ref ? `&ref=${encodeURIComponent(st.ref)}` : '';
+            const m3Url = `http://${liveTvMacTurboHost}:9097/api/iptv/live.m3u8?url=${encodeURIComponent(st.url)}${uaQ}${refQ}`;
+            const now = Date.now();
+            if (now - (liveTvPrewarmCache.get(m3Url) || 0) < 4000) return;
+            liveTvPrewarmCache.set(m3Url, now);
+            try {
+                const resp = await fetch(m3Url);
+                if (!resp.ok) return;
+                const txt = await resp.text();
+                if (txt.indexOf('#EXT-X-STREAM-INF') !== -1) {
+                    const lines = txt.split('\n');
+                    for (let i = 0; i < lines.length; i++) {
+                        const line = lines[i].trim();
+                        if (line && line[0] !== '#' && line.indexOf('/api/iptv/live.m3u8') !== -1) {
+                            await fetch(line).catch(() => {});
+                            break;
+                        }
+                    }
+                }
+            } catch (e) {}
+        }
+
+        function scheduleLiveTvFocusPrewarm(chIdx) {
+            if (!liveTvMacTurboHost) return;
+            const modal = document.getElementById('playerModal');
+            if (modal && modal.classList.contains('active')) return;
+            if (liveTvPrewarmTimer) clearTimeout(liveTvPrewarmTimer);
+            liveTvPrewarmTimer = setTimeout(() => prewarmLiveTvChannel(chIdx), 350);
+        }
 
         function getLiveTvFavorites() {
             try {
@@ -15208,7 +15283,7 @@
                 const fav = isLiveTvFav(ch);
                 const mirrorsBadge = (ch.streams && ch.streams.length > 1) ? ` • ${ch.streams.length} fuentes` : '';
                 return `
-                    <div class="livetv-card" tabindex="0" onclick="playLiveTvChannel(${idx}, 0)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();playLiveTvChannel(${idx}, 0);}">
+                    <div class="livetv-card" tabindex="0" onfocus="scheduleLiveTvFocusPrewarm(${idx})" onblur="if(liveTvPrewarmTimer){clearTimeout(liveTvPrewarmTimer);liveTvPrewarmTimer=null;}" onclick="playLiveTvChannel(${idx}, 0)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();playLiveTvChannel(${idx}, 0);}">
                         <button class="livetv-fav-btn ${fav ? 'is-fav' : ''}" tabindex="-1" title="Favorito" onclick="toggleLiveTvFavorite(${idx}, event)"><i class="fa fa-star"></i></button>
                         <div class="livetv-logo-box">${logoHtml}</div>
                         <div class="livetv-name">${safeName}</div>
@@ -15233,6 +15308,7 @@
                 return;
             }
             liveTvActiveIndex = chIdx;
+            if (typeof cancelLiveTvPrewarm === 'function') cancelLiveTvPrewarm();
             const st = ch.streams[streamIdx];
             if (liveTvWatchdogTimer) { clearTimeout(liveTvWatchdogTimer); liveTvWatchdogTimer = null; }
             if (typeof stopSoberanoStallWatchdog === 'function') stopSoberanoStallWatchdog();
@@ -15308,12 +15384,14 @@
                 video.play().catch(() => {});
             } else if (typeof Hls !== 'undefined' && Hls.isSupported()) {
                 const isWebOS = !!(window.webOS || /Web0S/i.test(navigator.userAgent));
+                let nextChannelPrewarmed = false;
                 hlsPlayer = new Hls({
                     lowLatencyMode: false,
-                    liveSyncDurationCount: 2,
-                    liveMaxLatencyDurationCount: 6,
-                    maxBufferLength: 20,
-                    maxMaxBufferLength: 40,
+                    // Aprovecha el Ring-Buffer Sintético de 10 segmentos en RAM M3 (~10-15s de colchón anti-cortes!)
+                    liveSyncDurationCount: 3,
+                    liveMaxLatencyDurationCount: 8,
+                    maxBufferLength: 24,
+                    maxMaxBufferLength: 45,
                     maxBufferSize: 24 * 1024 * 1024,
                     backBufferLength: 10,
                     maxBufferHole: 1.5,
@@ -15334,6 +15412,16 @@
                 });
                 hlsPlayer.on(Hls.Events.FRAG_BUFFERED, () => {
                     cancelWatchdog();
+                    if (!nextChannelPrewarmed && liveTvMacTurboHost && !forceTranscode && !st.needsTranscode && transportMode === 'M3-TURBO' && liveTvCurrentChannels.length > 1) {
+                        nextChannelPrewarmed = true;
+                        const nextIdx = (chIdx + 1) % liveTvCurrentChannels.length;
+                        const nextSt = liveTvCurrentChannels[nextIdx] && liveTvCurrentChannels[nextIdx].streams && liveTvCurrentChannels[nextIdx].streams[0];
+                        if (nextSt && !nextSt.needsTranscode) {
+                            liveTvNextPrewarmTimer = setTimeout(() => {
+                                if (liveTvActiveIndex === chIdx) prewarmLiveTvChannel(nextIdx);
+                            }, 500);
+                        }
+                    }
                 });
                 hlsPlayer.on(Hls.Events.ERROR, (event, data) => {
                     if (!data) return;
