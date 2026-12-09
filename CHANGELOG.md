@@ -1,0 +1,8 @@
+# Changelog
+
+## 2026-12-08
+- Rebrand a **Panteón Streaming** con símbolo P (título, icono, cabecera, textos visibles). El id de la app (`com.soberano.appletvhub`) no cambia.
+- Endurecimiento de seguridad en daemon, proxy y servicio TV (SSRF, guardas LAN/Host/Origin, secretos fuera del código).
+- Ranking de calidad de torrents y sincronía de subtítulos por hash OpenSubtitles.
+- Rotación de logs con LaunchAgent; datos de ejecución fuera de git.
+- Documentación: `docs/ARCHITECTURE.md`, CI en `.github/workflows/tests.yml`.

@@ -1,0 +1,17 @@
+{
+  "id": "com.soberano.appletvhub",
+  "version": "1.0.0",
+  "vendor": "Panteón",
+  "type": "web",
+  "main": "index.html",
+  "title": "Panteón Streaming",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "bgColor": "#000000",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "requiredACG": [
+    "application.launcher",
+    "network.query"
+  ]
+}

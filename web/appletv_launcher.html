@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Apple TV — Soberano Hub</title>
+    <style>
+        :root {
+            --bg-color: #0a0b0e;
+            --card-bg: rgba(255, 255, 255, 0.08);
+            --card-border: rgba(255, 255, 255, 0.15);
+            --card-focus-border: rgba(255, 255, 255, 0.9);
+            --text-primary: #ffffff;
+            --text-secondary: rgba(255, 255, 255, 0.6);
+            --accent-glow: rgba(0, 122, 255, 0.4);
+            --font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-primary);
+            font-family: var(--font-family);
+            overflow-x: hidden;
+            overflow-y: auto;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            background: radial-gradient(circle at 50% -20%, #1c2638 0%, #0a0b0e 65%);
+        }
+
+        /* Top Bar */
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 30px 60px 10px 60px;
+        }
+
+        .apple-logo-badge {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-size: 26px;
+            font-weight: 700;
+            letter-spacing: -0.5px;
+        }
+
+        .apple-logo-badge svg {
+            width: 28px;
+            height: 28px;
+            fill: #ffffff;
+        }
+
+        .clock-badge {
+            font-size: 22px;
+            font-weight: 500;
+            color: var(--text-secondary);
+            font-variant-numeric: tabular-nums;
+        }
+
+        .top-nav {
+            display: flex;
+            gap: 30px;
+        }
+
+        .nav-item {
+            font-size: 18px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            padding: 8px 16px;
+            border-radius: 20px;
+            cursor: pointer;
+            transition: all 0.25s ease;
+        }
+
+        .nav-item.active, .nav-item:hover, .nav-item:focus {
+            color: #ffffff;
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(20px);
+            outline: none;
+        }
+
+        /* Hero Showcase */
+        .hero-section {
+            margin: 20px 60px 40px 60px;
+            height: 420px;
+            border-radius: 28px;
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 30px 60px rgba(0, 0, 0, 0.6);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            background: linear-gradient(135deg, #1b2838 0%, #0d121d 100%);
+            display: flex;
+            align-items: flex-end;
+            padding: 50px 60px;
+            transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .hero-section:hover, .hero-section:focus {
+            transform: scale(1.01);
+            border-color: rgba(255, 255, 255, 0.4);
+            box-shadow: 0 35px 70px rgba(0, 122, 255, 0.3);
+            outline: none;
+        }
+
+        .hero-bg {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            opacity: 0.55;
+            z-index: 1;
+            filter: brightness(0.85);
+        }
+
+        .hero-gradient {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, rgba(10,11,14,0.95) 0%, rgba(10,11,14,0.6) 50%, rgba(10,11,14,0.1) 100%);
+            z-index: 2;
+        }
+
+        .hero-content {
+            position: relative;
+            z-index: 3;
+            max-width: 650px;
+        }
+
+        .hero-badge {
+            display: inline-block;
+            background: rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(15px);
+            padding: 6px 14px;
+            border-radius: 12px;
+            font-size: 13px;
+            font-weight: 700;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            margin-bottom: 12px;
+        }
+
+        .hero-title {
+            font-size: 46px;
+            font-weight: 800;
+            letter-spacing: -1px;
+            line-height: 1.1;
+            margin-bottom: 12px;
+            text-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
+        }
+
+        .hero-subtitle {
+            font-size: 18px;
+            color: var(--text-secondary);
+            margin-bottom: 24px;
+            line-height: 1.4;
+        }
+
+        .hero-actions {
+            display: flex;
+            gap: 16px;
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            padding: 14px 28px;
+            border-radius: 16px;
+            font-size: 17px;
+            font-weight: 700;
+            cursor: pointer;
+            border: none;
+            transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+            text-decoration: none;
+        }
+
+        .btn-primary {
+            background: #ffffff;
+            color: #000000;
+        }
+
+        .btn-primary:hover, .btn-primary:focus {
+            transform: scale(1.06);
+            box-shadow: 0 10px 25px rgba(255, 255, 255, 0.5);
+            outline: none;
+        }
+
+        .btn-secondary {
+            background: rgba(255, 255, 255, 0.15);
+            color: #ffffff;
+            backdrop-filter: blur(10px);
+        }
+
+        .btn-secondary:hover, .btn-secondary:focus {
+            background: rgba(255, 255, 255, 0.25);
+            transform: scale(1.06);
+            outline: none;
+        }
+
+        /* Top Shelf / Rows */
+        .shelf-row {
+            margin: 0 60px 40px 60px;
+        }
+
+        .shelf-title {
+            font-size: 22px;
+            font-weight: 700;
+            margin-bottom: 18px;
+            letter-spacing: -0.3px;
+            color: var(--text-primary);
+        }
+
+        .cards-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            gap: 26px;
+        }
+
+        .tv-card {
+            background: var(--card-bg);
+            border: 2px solid transparent;
+            border-radius: 20px;
+            overflow: hidden;
+            cursor: pointer;
+            transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+            position: relative;
+            text-decoration: none;
+            color: inherit;
+            display: block;
+            backdrop-filter: blur(20px);
+        }
+
+        .tv-card:hover, .tv-card:focus {
+            transform: scale(1.07);
+            border-color: var(--card-focus-border);
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.7), 0 0 25px var(--accent-glow);
+            outline: none;
+            z-index: 10;
+        }
+
+        .card-img-container {
+            width: 100%;
+            height: 165px;
+            overflow: hidden;
+            position: relative;
+            background: #14161d;
+        }
+
+        .card-img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transition: transform 0.4s ease;
+        }
+
+        .tv-card:hover .card-img, .tv-card:focus .card-img {
+            transform: scale(1.05);
+        }
+
+        .card-meta {
+            padding: 16px 18px;
+        }
+
+        .card-tag {
+            font-size: 11px;
+            font-weight: 700;
+            color: #007aff;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            margin-bottom: 4px;
+        }
+
+        .card-title {
+            font-size: 17px;
+            font-weight: 700;
+            margin-bottom: 4px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .card-desc {
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+
+        /* Bottom Quick Dock */
+        .dock-container {
+            margin-top: auto;
+            padding: 20px 60px 40px 60px;
+            display: flex;
+            justify-content: center;
+        }
+
+        .dock {
+            display: flex;
+            gap: 20px;
+            background: rgba(255, 255, 255, 0.08);
+            backdrop-filter: blur(30px);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            padding: 14px 24px;
+            border-radius: 26px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+        }
+
+        .dock-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            padding: 10px 18px;
+            border-radius: 18px;
+            cursor: pointer;
+            transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+            color: var(--text-secondary);
+            font-size: 12px;
+            font-weight: 600;
+            text-decoration: none;
+        }
+
+        .dock-item svg {
+            width: 32px;
+            height: 32px;
+            fill: currentColor;
+            transition: transform 0.2s ease;
+        }
+
+        .dock-item:hover, .dock-item:focus {
+            background: rgba(255, 255, 255, 0.2);
+            color: #ffffff;
+            transform: scale(1.15) translateY(-4px);
+            outline: none;
+        }
+
+        .dock-item:hover svg, .dock-item:focus svg {
+            transform: scale(1.1);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Header -->
+    <header>
+        <div class="apple-logo-badge">
+            <svg viewBox="0 0 170 170">
+                <path d="M150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.19-2.12-9.97-3.17-14.34-3.17-4.58 0-9.49 1.05-14.75 3.17-5.26 2.13-9.5 3.24-12.74 3.35-4.35.13-9.16-1.9-14.42-6.08-3.7-3.08-7.7-7.86-12-14.34-5.87-8.86-10.42-18.79-13.65-29.78-3.23-11-4.85-21.72-4.85-32.17 0-14.28 3.59-26.17 10.77-35.67 7.18-9.5 16.3-14.34 27.37-14.52 4.8 0 10.15 1.25 16.05 3.75 5.9 2.5 9.77 3.8 11.61 3.9 1.74 0 5.86-1.39 12.37-4.17 6.51-2.78 12.19-4.04 17.04-3.79 12.87.68 23.36 5.66 31.47 14.93-11.28 6.84-16.8 16.29-16.55 28.36.26 9.4 3.91 17.29 10.96 23.68 7.05 6.39 15.54 10.05 25.47 10.98-2.61 8.23-6.19 16.63-10.74 25.19zM119.22 31.84c0-7.72 2.76-14.88 8.28-21.49 5.53-6.61 12.38-10.35 20.57-11.22.25 1.01.38 1.95.38 2.83 0 7.73-2.88 15.08-8.63 22.06-5.75 6.98-12.82 10.87-21.21 11.66-.49-1.26-.74-2.28-.74-3.84z"/>
+            </svg>
+            <span>tvOS</span>
+        </div>
+
+        <nav class="top-nav">
+            <button class="nav-item active" tabindex="1">Destacados</button>
+            <button class="nav-item" tabindex="2" onclick="location.href='/mushoku'">Anime Vault</button>
+            <button class="nav-item" tabindex="3" onclick="location.href='/status'">Estado del Servidor</button>
+        </nav>
+
+        <div class="clock-badge" id="live-clock">12:00</div>
+    </header>
+
+    <!-- Hero Section -->
+    <section class="hero-section" tabindex="4">
+        <img class="hero-bg" src="https://images4.alphacoders.com/131/1318049.jpeg" alt="Hero Banner">
+        <div class="hero-gradient"></div>
+        <div class="hero-content">
+            <span class="hero-badge">Estreno Reciente • Temporada 2</span>
+            <h1 class="hero-title">Black Clover: 2nd Season</h1>
+            <p class="hero-subtitle">Episodio 3 listo en memoria RAM. Transmisión nativa a 188 bytes con cero retardo y sin pausas.</p>
+            <div class="hero-actions">
+                <a href="/mushoku" class="btn btn-primary" tabindex="5">
+                    <svg style="width: 20px; height: 20px; fill: currentColor;" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                    Reproducir Ahora
+                </a>
+                <a href="/mushoku" class="btn btn-secondary" tabindex="6">Ver Catálogo Completo</a>
+            </div>
+        </div>
+    </section>
+
+    <!-- Top Shelf: Episodios Listos -->
+    <div class="shelf-row">
+        <h2 class="shelf-title">Continuar Viendo • Búfer de Alta Velocidad</h2>
+        <div class="cards-grid">
+            <a href="/mushoku" class="tv-card" tabindex="7">
+                <div class="card-img-container">
+                    <img class="card-img" src="https://images8.alphacoders.com/113/1131102.jpg" alt="Mushoku Tensei">
+                </div>
+                <div class="card-meta">
+                    <div class="card-tag">Soberano Stream • 1080p</div>
+                    <div class="card-title">Mushoku Tensei</div>
+                    <div class="card-desc">Temporadas 1 y 2 con pre-búfer dinámico</div>
+                </div>
+            </a>
+
+            <a href="/mushoku" class="tv-card" tabindex="8">
+                <div class="card-img-container">
+                    <img class="card-img" src="https://images4.alphacoders.com/131/1318049.jpeg" alt="Black Clover">
+                </div>
+                <div class="card-meta">
+                    <div class="card-tag">Recién Añadido • Ep 3</div>
+                    <div class="card-title">Black Clover (2026)</div>
+                    <div class="card-desc">2nd Season • Transmisión 188B</div>
+                </div>
+            </a>
+
+            <a href="/mushoku" class="tv-card" tabindex="9">
+                <div class="card-img-container">
+                    <img class="card-img" src="https://images2.alphacoders.com/100/1004652.jpg" alt="Película">
+                </div>
+                <div class="card-meta">
+                    <div class="card-tag">Película Especial</div>
+                    <div class="card-title">Black Clover: Sword of the Wizard King</div>
+                    <div class="card-desc">Calidad Máxima • 0% Lag</div>
+                </div>
+            </a>
+
+            <a href="/mushoku" class="tv-card" tabindex="10">
+                <div class="card-img-container">
+                    <img class="card-img" src="https://cdn.jkdesa.com/assets/images/animes/image/ninja-kamui.jpg" alt="Ninja Kamui">
+                </div>
+                <div class="card-meta">
+                    <div class="card-tag" style="color: #ef4444;">Nuevo • Serie Ninja</div>
+                    <div class="card-title">Ninja Kamui</div>
+                    <div class="card-desc">Temporada 1 • 13 Episodios Completos</div>
+                </div>
+            </a>
+        </div>
+    </div>
+
+    <!-- Bottom Dock: Apple TV Experience -->
+    <div class="dock-container">
+        <div class="dock">
+            <div class="dock-item" tabindex="10" onclick="location.href='/mushoku'">
+                <svg viewBox="0 0 24 24"><path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8 12.5v-9l6 4.5-6 4.5z"/></svg>
+                <span>Anime Vault</span>
+            </div>
+            <div class="dock-item" tabindex="11" onclick="location.href='/stats'">
+                <svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z"/></svg>
+                <span>Métricas RAM</span>
+            </div>
+            <div class="dock-item" tabindex="12" onclick="location.reload()">
+                <svg viewBox="0 0 24 24"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+                <span>Refrescar</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Reloj en vivo estilo Apple
+        function updateClock() {
+            const now = new Date();
+            const hours = String(now.getHours()).padStart(2, '0');
+            const minutes = String(now.getMinutes()).padStart(2, '0');
+            document.getElementById('live-clock').textContent = `${hours}:${minutes}`;
+        }
+        setInterval(updateClock, 1000);
+        updateClock();
+
+        // Control por flechas de control remoto Magic Remote
+        document.addEventListener('keydown', (e) => {
+            const focusable = Array.from(document.querySelectorAll('[tabindex]')).filter(el => el.offsetParent !== null);
+            let idx = focusable.indexOf(document.activeElement);
+            if (e.key === 'ArrowRight' && idx < focusable.length - 1) {
+                focusable[idx + 1].focus();
+            } else if (e.key === 'ArrowLeft' && idx > 0) {
+                focusable[idx - 1].focus();
+            }
+        });
+    </script>
+</body>
+</html>

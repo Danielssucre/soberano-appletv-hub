@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Node
+node_modules/
+npm-debug.log*
+
+# SQLite transient journals
+*.sqlite-wal
+*.sqlite-shm
+
+# Local secrets / TV pairing
+config/.lg_tv_key.json
+config/.aiopylgtv.sqlite
+.env
+
+# Datos generados en tiempo de ejecución (cachés de subtítulos de terceros y catálogo raspado): se regeneran, no se versionan
+data/subtitles/
+data/anime_catalog.sqlite
+
+# Secretos y respaldos locales (nunca al repositorio)
+tv_webos/service/secrets.json
+**/secrets.json
+*.bundle
+
+# Logs & OS
+*.log
+.DS_Store

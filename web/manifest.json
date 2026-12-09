@@ -1,0 +1,25 @@
+{
+  "name": "Soberano Hub",
+  "short_name": "Soberano Hub",
+  "description": "Apple TV, Anime HD, Películas 4K y Series TV — 100% Autónomo en iOS",
+  "start_url": "/app",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#07090e",
+  "theme_color": "#07090e",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "https://cdn.jkdesa.com/assets/images/animes/image/ninja-kamui.jpg",
+      "sizes": "192x192",
+      "type": "image/jpeg",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "https://cdn.jkdesa.com/assets/images/animes/image/ninja-kamui.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any maskable"
+    }
+  ]
+}
