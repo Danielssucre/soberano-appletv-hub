@@ -1,0 +1,793 @@
+</head>
+<body>
+
+    <!-- 1. TOP MINIMAL APPLE TV NAVIGATION BAR -->
+    <header class="appletv-header">
+        <a class="header-brand" onclick="scrollToTop()">
+            <div class="apple-logo-badge">
+                <svg class="brand-p" viewBox="0 0 512 512" aria-hidden="true"><defs><linearGradient id="pg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbe38a"/><stop offset=".55" stop-color="#d9a93a"/><stop offset="1" stop-color="#a97a1c"/></linearGradient></defs><path d="M120 128 L256 64 L392 128" fill="none" stroke="url(#pg)" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/><path fill="url(#pg)" fill-rule="evenodd" d="M176 440 V160 H292 C370 160 416 200 416 266 C416 332 370 372 292 372 H240 V440 Z M240 216 V316 H288 C326 316 348 297 348 266 C348 235 326 216 288 216 Z"/></svg>
+                <span>Panteón Streaming</span>
+            </div>
+        </a>
+
+        <nav class="header-nav">
+            <button class="nav-item active" id="tabAnime" onclick="switchMediaTab('anime')"><i class="fa fa-torii-gate"></i> Anime</button>
+            <button class="nav-item" id="tabMovies" onclick="switchMediaTab('movies')"><i class="fa fa-film"></i> Películas</button>
+            <button class="nav-item" id="tabSeries" onclick="switchMediaTab('series')"><i class="fa fa-tv"></i> Series</button>
+            <button class="nav-item" id="tabSoberano" onclick="switchMediaTab('soberano')"><i class="fa fa-bolt"></i> Torrents</button>
+            <button class="nav-item" id="tabLiveTv" onclick="switchMediaTab('livetv')"><i class="fa fa-broadcast-tower"></i> Live TV</button>
+            <button class="nav-item" id="tabSearch" onclick="openSearchModal()"><i class="fa fa-search"></i> Buscar</button>
+        </nav>
+
+        <div class="header-mobile-tools">
+            <button class="btn-icon-tool" onclick="openSearchModal()" title="Buscar"><i class="fa fa-search"></i></button>
+        </div>
+    </header>
+
+    <!-- 2. MAIN APPLICATION CONTENT -->
+    <main class="appletv-main">
+
+        <!-- 1. CONTINUAR VIENDO (HISTORIAL DE REPRODUCCIÓN UNIFICADO) -->
+        <section class="shelf-section" id="sectionContinue">
+            <div class="shelf-header">
+                <h2 class="shelf-title"><i class="fa fa-clock-rotate-left" style="font-size:20px; color:var(--apple-cyan);"></i> Continuar Viendo</h2>
+                <span class="shelf-subtitle" id="continueCount">En reproducción</span>
+            </div>
+            <div class="shelf-track-container">
+                <div class="shelf-track" id="trackContinue"></div>
+            </div>
+        </section>
+
+        <!-- 0. HERO SPOTLIGHT SHOWCASE COMPARTIDO (ANIME / PELÍCULAS / SERIES) -->
+        <section class="hero-container" id="heroShowcaseSection">
+            <div class="hero-banner">
+                <img id="heroBackdropA" class="hero-backdrop top-shelf-layer active" decoding="async" src="" alt="Hero Backdrop A">
+                <img id="heroBackdropB" class="hero-backdrop top-shelf-layer" decoding="async" src="" alt="Hero Backdrop B">
+                <div class="hero-gradient-overlay"></div>
+                <div class="hero-portrait-card" id="heroPortraitCard"><img id="heroPortraitImg" decoding="async" src="" alt=""></div>
+                <button type="button" class="hero-chevron hero-chevron-prev" aria-hidden="true" tabindex="-1" onclick="HeroController.step(-1)">&#8249;</button>
+                <button type="button" class="hero-chevron hero-chevron-next" aria-hidden="true" tabindex="-1" onclick="HeroController.step(1)">&#8250;</button>
+                <div class="hero-content">
+                    <div class="hero-tagline" id="heroTag"><span class="dot"></span> <span id="heroTagText">Colección Panteón • 4K HDR</span></div>
+                    <h1 class="hero-title" id="heroTitle">Panteón Streaming</h1>
+                    <div class="hero-meta-row">
+                        <span class="meta-badge" id="heroStudio">Top Anime</span>
+                        <span class="meta-badge" id="heroYear">2026</span>
+                        <span id="heroGenres">Acción, Aventura</span>
+                    </div>
+                    <p class="hero-synopsis" id="heroSynopsis">Cargando catálogo maestro...</p>
+                    <div class="hero-actions">
+                        <button class="btn-apple-primary hero-btn-play" onclick="playHeroFeatured()"><i class="fa fa-play"></i> Reproducir</button>
+                        <button class="btn-apple-secondary hero-btn-details" onclick="openHeroDetails()"><i class="fa fa-circle-info"></i> Detalles</button>
+                    </div>
+                </div>
+                <div class="hero-switcher-dots" id="heroDots"></div>
+            </div>
+        </section>
+
+        <!-- ==========================================
+             VISTA 1: ANIME (5,057 SERIES + GÉNEROS)
+             ========================================== -->
+        <div id="viewAnime">
+            <!-- 2. EXPLORAR POR GÉNERO (REEMPLAZO MINIMALISTA DE BÓVEDA) -->
+            <section class="shelf-section" id="sectionGenres">
+                <div class="shelf-header">
+                    <h2 class="shelf-title"><i class="fa fa-masks-theater" style="font-size:20px; color:var(--apple-blue);"></i> Explorar por Género</h2>
+                    <span class="shelf-subtitle">Selecciona una categoría</span>
+                </div>
+                <div class="genres-scroll-container">
+                    <div class="genres-track" id="genresFilterTrack">
+                        <button class="genre-chip active" onclick="setCatalogGenre('', this)">Todos los géneros</button>
+                        <button class="genre-chip" onclick="setCatalogGenre('isekai', this)">Isekai</button>
+                        <button class="genre-chip" onclick="setCatalogGenre('shounen', this)">Shounen</button>
+                        <button class="genre-chip" onclick="setCatalogGenre('seinen', this)">Seinen</button>
+                        <button class="genre-chip" onclick="setCatalogGenre('accion', this)">Acción</button>
+                        <button class="genre-chip" onclick="setCatalogGenre('fantasia', this)">Fantasía</button>
+                        <button class="genre-chip" onclick="setCatalogGenre('aventura', this)">Aventura</button>
+                        <button class="genre-chip" onclick="setCatalogGenre('comedia', this)">Comedia</button>
+                        <button class="genre-chip" onclick="setCatalogGenre('romance', this)">Romance</button>
+                        <button class="genre-chip" onclick="setCatalogGenre('sci-fi', this)">Ciencia Ficción</button>
+                        <button class="genre-chip" onclick="setCatalogGenre('sobrenatural', this)">Sobrenatural</button>
+                        <button class="genre-chip" onclick="setCatalogGenre('artes-marciales', this)">Artes Marciales</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 3. CATÁLOGO DINÁMICO DEL GÉNERO SELECCIONADO (5,057 SERIES) -->
+            <section class="explore-catalog-section" id="sectionExplore">
+                <div class="explore-catalog-header">
+                    <div class="explore-header-left">
+                        <h2 class="shelf-title" id="catalogDynamicTitle">
+                            <i class="fa fa-film" style="font-size:20px; color:var(--apple-emerald);"></i> 
+                            Series Disponibles
+                        </h2>
+                        <span class="catalog-badge-total" id="catalogTotalBadge">Catálogo Global HD</span>
+                    </div>
+                    <div class="catalog-page-arrows">
+                        <button class="btn-page-nav" id="btnPagePrev" onclick="changeCatalogPage(-1)"><i class="fa fa-chevron-left"></i> Anterior</button>
+                        <div class="page-indicator-pill">
+                            <strong id="catalogCurrentPageText">1</strong>
+                            <span>/</span>
+                            <strong id="catalogLastPageText">169</strong>
+                        </div>
+                        <button class="btn-page-nav" id="btnPageNext" onclick="changeCatalogPage(1)">Siguiente <i class="fa fa-chevron-right"></i></button>
+                    </div>
+                </div>
+
+                <!-- GRID LIMPIA DE POSTERS -->
+                <div class="catalog-grid" id="catalogGrid"></div>
+            </section>
+        </div>
+
+        <!-- ==========================================
+             VISTA 2: PELÍCULAS (CINE GLOBAL HD TMDB)
+             ========================================== -->
+        <div id="viewMovies" style="display:none;">
+            <!-- SOBERANO CALIDAD & IDIOMA FILTER BAR -->
+            <div class="quality-filter-bar">
+                <div class="quality-filter-left">
+                    <button class="filter-pill active" id="filterMovieAll" tabindex="0" onclick="setQualityFilter('all')">
+                        <i class="fa fa-film"></i> Todo
+                    </button>
+                    <button class="filter-pill" id="filterMovieHD" tabindex="0" onclick="setQualityFilter('hd')">
+                        <i class="fa fa-high-definition"></i> 1080p HD
+                    </button>
+                    <button class="filter-pill" id="filterMovieSpanish" tabindex="0" onclick="toggleSpanishLanguageFilter()">
+                        <i class="fa fa-language"></i> Español
+                    </button>
+                </div>
+                <div class="quality-filter-status" id="movieQualityStatus"></div>
+            </div>
+
+            <!-- Fila 1: Tendencias Hoy -->
+            <section class="shelf-section">
+                <div class="shelf-header">
+                    <h2 class="shelf-title"><i class="fa fa-fire" style="font-size:20px; color:#ff3b30;"></i> Películas en Tendencia</h2>
+                    <span class="shelf-subtitle">Lo más visto en el mundo hoy</span>
+                </div>
+                <div class="shelf-track-container">
+                    <div class="shelf-track" id="trackMoviesTrending"></div>
+                </div>
+            </section>
+
+            <!-- Fila 2: Aclamadas por la Crítica -->
+            <section class="shelf-section">
+                <div class="shelf-header">
+                    <h2 class="shelf-title"><i class="fa fa-star" style="font-size:20px; color:#ffd60a;"></i> Obras Maestras del Cine</h2>
+                    <span class="shelf-subtitle">Calificación sobresaliente</span>
+                </div>
+                <div class="shelf-track-container">
+                    <div class="shelf-track" id="trackMoviesTop"></div>
+                </div>
+            </section>
+
+            <!-- Fila 3: Acción y Aventura -->
+            <section class="shelf-section">
+                <div class="shelf-header">
+                    <h2 class="shelf-title"><i class="fa fa-bolt" style="font-size:20px; color:#ff9f0a;"></i> Acción y Aventura</h2>
+                    <span class="shelf-subtitle">Adrenalina pura</span>
+                </div>
+                <div class="shelf-track-container">
+                    <div class="shelf-track" id="trackMoviesAction"></div>
+                </div>
+            </section>
+
+            <!-- Fila 4: Ciencia Ficción y Fantasía -->
+            <section class="shelf-section">
+                <div class="shelf-header">
+                    <h2 class="shelf-title"><i class="fa fa-rocket" style="font-size:20px; color:#bf5af2;"></i> Ciencia Ficción y Fantasía</h2>
+                    <span class="shelf-subtitle">Viajes en el tiempo y el cosmos</span>
+                </div>
+                <div class="shelf-track-container">
+                    <div class="shelf-track" id="trackMoviesScifi"></div>
+                </div>
+            </section>
+
+            <!-- Fila 5: En Cartelera -->
+            <section class="shelf-section">
+                <div class="shelf-header">
+                    <h2 class="shelf-title"><i class="fa fa-ticket" style="font-size:20px; color:#30d158;"></i> En Cartelera y Estrenos</h2>
+                    <span class="shelf-subtitle">Llegando a los cines</span>
+                </div>
+                <div class="shelf-track-container">
+                    <div class="shelf-track" id="trackMoviesCartelera"></div>
+                </div>
+            </section>
+
+            <!-- Fila 6: Terror y Suspenso -->
+            <section class="shelf-section">
+                <div class="shelf-header">
+                    <h2 class="shelf-title"><i class="fa fa-ghost" style="font-size:20px; color:#ff453a;"></i> Terror y Suspenso</h2>
+                    <span class="shelf-subtitle">Escalofríos y misterio psicológico</span>
+                </div>
+                <div class="shelf-track-container">
+                    <div class="shelf-track" id="trackMoviesHorror"></div>
+                </div>
+            </section>
+
+            <!-- Fila 7: Thrillers y Crimen -->
+            <section class="shelf-section">
+                <div class="shelf-header">
+                    <h2 class="shelf-title"><i class="fa fa-mask" style="font-size:20px; color:#af52de;"></i> Thrillers e Intriga</h2>
+                    <span class="shelf-subtitle">Tensión y giros impredecibles</span>
+                </div>
+                <div class="shelf-track-container">
+                    <div class="shelf-track" id="trackMoviesThriller"></div>
+                </div>
+            </section>
+
+            <!-- Fila 8: Cine de Animación Familiar -->
+            <section class="shelf-section">
+                <div class="shelf-header">
+                    <h2 class="shelf-title"><i class="fa fa-magic" style="font-size:20px; color:#5ac8fa;"></i> Cine de Animación</h2>
+                    <span class="shelf-subtitle">Joyas animadas para todas las edades</span>
+                </div>
+                <div class="shelf-track-container">
+                    <div class="shelf-track" id="trackMoviesAnimation"></div>
+                </div>
+            </section>
+
+            <!-- Fila 9: Comedia y Entretenimiento -->
+            <section class="shelf-section">
+                <div class="shelf-header">
+                    <h2 class="shelf-title"><i class="fa fa-laugh" style="font-size:20px; color:#ffd60a;"></i> Comedia y Risas</h2>
+                    <span class="shelf-subtitle">Historias ligeras y diversión garantizada</span>
+                </div>
+                <div class="shelf-track-container">
+                    <div class="shelf-track" id="trackMoviesComedy"></div>
+                </div>
+            </section>
+        </div>
+
+        <!-- ==========================================
+             VISTA 3: SERIES DE TELEVISIÓN (GLOBAL TMDB)
+             ========================================== -->
+        <div id="viewSeries" style="display:none;">
+            <!-- SOBERANO CALIDAD & IDIOMA FILTER BAR -->
+            <div class="quality-filter-bar">
+                <div class="quality-filter-left">
+                    <button class="filter-pill active" id="filterSeriesAll" tabindex="0" onclick="setQualityFilter('all')">
+                        <i class="fa fa-tv"></i> Todo
+                    </button>
+                    <button class="filter-pill" id="filterSeriesHD" tabindex="0" onclick="setQualityFilter('hd')">
+                        <i class="fa fa-high-definition"></i> 1080p HD
+                    </button>
+                    <button class="filter-pill" id="filterSeriesSpanish" tabindex="0" onclick="toggleSpanishLanguageFilter()">
+                        <i class="fa fa-language"></i> Español
+                    </button>
+                </div>
+                <div class="quality-filter-status" id="seriesQualityStatus"></div>
+            </div>
+
+            <!-- Fila 1: Series en Tendencia -->
+            <section class="shelf-section">
+                <div class="shelf-header">
+                    <h2 class="shelf-title"><i class="fa fa-fire" style="font-size:20px; color:#ff3b30;"></i> Series en Tendencia Hoy</h2>
+                    <span class="shelf-subtitle">Los fenómenos televisivos del momento</span>
+                </div>
+                <div class="shelf-track-container">
+                    <div class="shelf-track" id="trackSeriesTrending"></div>
+                </div>
+            </section>
+
+            <!-- Fila 2: Populares Globales -->
+            <section class="shelf-section">
+                <div class="shelf-header">
+                    <h2 class="shelf-title"><i class="fa fa-globe" style="font-size:20px; color:#0a84ff;"></i> Series Populares</h2>
+                    <span class="shelf-subtitle">Las más seguidas internacionalmente</span>
+                </div>
+                <div class="shelf-track-container">
+                    <div class="shelf-track" id="trackSeriesPopular"></div>
+                </div>
+            </section>
+
+            <!-- Fila 3: Aclamadas por la Crítica -->
+            <section class="shelf-section">
+                <div class="shelf-header">
+                    <h2 class="shelf-title"><i class="fa fa-award" style="font-size:20px; color:#ffd60a;"></i> Aclamadas por la Crítica</h2>
+                    <span class="shelf-subtitle">Producciones premiadas</span>
+                </div>
+                <div class="shelf-track-container">
+                    <div class="shelf-track" id="trackSeriesTop"></div>
+                </div>
+            </section>
+
+            <!-- Fila 4: En Emisión -->
+            <section class="shelf-section">
+                <div class="shelf-header">
+                    <h2 class="shelf-title"><i class="fa fa-satellite-dish" style="font-size:20px; color:#30d158;"></i> Nuevos Episodios en Emisión</h2>
+                    <span class="shelf-subtitle">Transmitiéndose actualmente</span>
+                </div>
+                <div class="shelf-track-container">
+                    <div class="shelf-track" id="trackSeriesOnAir"></div>
+                </div>
+            </section>
+
+            <!-- Fila 5: Drama y Suspenso -->
+            <section class="shelf-section">
+                <div class="shelf-header">
+                    <h2 class="shelf-title"><i class="fa fa-masks-theater" style="font-size:20px; color:#bf5af2;"></i> Drama y Suspenso</h2>
+                    <span class="shelf-subtitle">Historias cautivadoras</span>
+                </div>
+                <div class="shelf-track-container">
+                    <div class="shelf-track" id="trackSeriesDrama"></div>
+                </div>
+            </section>
+        </div>
+
+        <!-- ========================================================
+             4. VISTA: SOBERANO PHANTOM-SWARM (TORRENTS UNIVERSALES EN RAM)
+             ======================================================== -->
+        <div id="viewSoberano" style="display:none;">
+            <!-- Hero Buscador Universal Soberano (Minimalista 10-Foot) -->
+            <section class="soberano-hero-search" style="padding: 20px 20px 14px; max-width: 960px; margin: 0 auto; text-align: center;">
+                <h1 style="font-size:32px; font-weight:800; margin-bottom:14px; color:#ffffff; letter-spacing:-0.5px;">
+                    Buscador Universal de Torrents
+                </h1>
+
+                <!-- Barra de búsqueda omnisciente -->
+                <div style="position:relative; width:100%; max-width:720px; margin:0 auto;">
+                    <input type="text" id="soberanoSearchInput" class="soberano-search-field" tabindex="0"
+                        placeholder="Busca películas, series, anime, documentales, cursos o pega magnet..."
+                        autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+                        oninput="onSoberanoSearchInputChange(this.value)"
+                        onkeydown="if(event.key==='Enter'||event.keyCode===13){event.preventDefault();executeSoberanoSearch();}">
+                    <button id="btnSoberanoSearchClear" onclick="clearSoberanoSearch()" title="Borrar búsqueda"
+                        style="position:absolute; right:56px; top:50%; transform:translateY(-50%); width:32px; height:32px; border-radius:50%; background:rgba(255,255,255,0.14); border:none; color:#ddd; cursor:pointer; display:none; align-items:center; justify-content:center; font-size:12px;">
+                        <i class="fa fa-times"></i>
+                    </button>
+                    <button id="btnExecuteSoberanoSearch" onclick="executeSoberanoSearch()" title="Buscar en enjambre"
+                        style="position:absolute; right:8px; top:50%; transform:translateY(-50%); width:42px; height:42px; border-radius:12px; background:#0a84ff; border:none; color:#fff; cursor:pointer; display:flex; align-items:center; justify-content:center; font-size:15px;">
+                        <i class="fa fa-search"></i>
+                    </button>
+                </div>
+
+                <!-- Categorías de Búsqueda Universal + Español -->
+                <div id="soberanoCategoryChips" style="display:flex; justify-content:center; flex-wrap:wrap; gap:8px; margin-top:14px;">
+                    <button class="genre-chip active" data-sob-cat="all" onclick="setSoberanoCategory('all', this)">Todo</button>
+                    <button class="genre-chip" data-sob-cat="movie" onclick="setSoberanoCategory('movie', this)">Películas</button>
+                    <button class="genre-chip" data-sob-cat="tv" onclick="setSoberanoCategory('tv', this)">Series</button>
+                    <button class="genre-chip" data-sob-cat="anime" onclick="setSoberanoCategory('anime', this)">Anime</button>
+                    <button class="genre-chip" data-sob-cat="documentary" onclick="setSoberanoCategory('documentary', this)">Documentales</button>
+                    <button class="genre-chip" data-sob-cat="course" onclick="setSoberanoCategory('course', this)">Cursos</button>
+                    <button class="genre-chip" id="chipSoberanoSpanish" onclick="toggleSoberanoSpanishFilter()">Español</button>
+                </div>
+
+                <!-- Más Buscados (1-clic) -->
+                <div id="soberanoMostSearchedRow" style="display:flex; justify-content:center; flex-wrap:wrap; gap:8px; margin-top:12px; align-items:center;"></div>
+            </section>
+
+            <!-- Contenedor de Resultados de Búsqueda -->
+            <section class="shelf-section" id="sectionSoberanoResults" style="display:none; padding-top:10px;">
+                <div class="shelf-header">
+                    <h2 class="shelf-title" id="soberanoResultsTitle"><i class="fa fa-film" style="color:#e879f9;"></i> Resultados</h2>
+                    <span class="shelf-subtitle" id="soberanoResultsCount">0 encontrados</span>
+                </div>
+                <div class="catalog-grid" id="gridSoberanoResults" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(160px, 1fr)); gap:18px; padding:10px 0 30px;"></div>
+            </section>
+
+            <!-- Fila 1: Torrents Top Tendencias Globales -->
+            <section class="shelf-section">
+                <div class="shelf-header">
+                    <h2 class="shelf-title"><i class="fa fa-fire" style="font-size:20px; color:#ff3b30;"></i> Enjambre Global • Películas 4K HDR</h2>
+                    <span class="shelf-subtitle">Máxima tasa de seeds en vivo</span>
+                </div>
+                <div class="shelf-track-container">
+                    <div class="shelf-track" id="trackSoberanoTopMovies"></div>
+                </div>
+            </section>
+
+            <!-- Fila 2: Series y Anime de Temporada Completa -->
+            <section class="shelf-section">
+                <div class="shelf-header">
+                    <h2 class="shelf-title"><i class="fa fa-tv" style="font-size:20px; color:#30d158;"></i> Series & Anime en Tendencia</h2>
+                    <span class="shelf-subtitle">Temporadas completas en alta fidelidad</span>
+                </div>
+                <div class="shelf-track-container">
+                    <div class="shelf-track" id="trackSoberanoTopSeries"></div>
+                </div>
+            </section>
+
+            <!-- Fila 3: Documentales Destacados -->
+            <section class="shelf-section">
+                <div class="shelf-header">
+                    <h2 class="shelf-title"><i class="fa fa-earth-americas" style="font-size:20px; color:#0a84ff;"></i> Documentales en Tendencia</h2>
+                    <span class="shelf-subtitle">Ciencia, historia, naturaleza y tecnología</span>
+                </div>
+                <div class="shelf-track-container">
+                    <div class="shelf-track" id="trackSoberanoTopDocs"></div>
+                </div>
+            </section>
+        </div>
+
+        <!-- ========================================================
+             5. VISTA: LIVE TV (IPTV EN VIVO GITHUB + M3U PERSONALIZADA)
+             ======================================================== -->
+        <div id="viewLiveTv" style="display:none; padding: 18px var(--tv-safe-pad-x, 48px) 80px;">
+            <style>
+                .livetv-header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:14px; margin-bottom:18px; }
+                .livetv-title { font-size:30px; font-weight:800; color:#fff; display:flex; align-items:center; gap:12px; margin:0; }
+                .livetv-dot { width:12px; height:12px; border-radius:50%; background:#ff3b30; display:inline-block; }
+                .livetv-search-wrap { display:flex; align-items:center; gap:10px; }
+                .livetv-search-input { background:rgba(255,255,255,0.1); border:1px solid rgba(255,255,255,0.18); border-radius:14px; padding:10px 16px; color:#fff; font-size:15px; width:280px; outline:none; }
+                .livetv-search-input:focus { border-color:#fff; background:rgba(255,255,255,0.18); }
+                .livetv-pills { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:20px; }
+                .livetv-pill { background:rgba(255,255,255,0.08); border:1px solid rgba(255,255,255,0.14); color:#e5e5ea; padding:10px 18px; border-radius:14px; font-size:15px; font-weight:600; cursor:pointer; }
+                .livetv-pill.active { background:#ffffff; color:#000000; border-color:#ffffff; }
+                .livetv-pill:focus, .livetv-pill.tv-focused { background:#ffffff !important; color:#000000 !important; outline:3px solid #ffffff !important; outline-offset:-3px; }
+                .livetv-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:16px; contain:layout style; }
+                .livetv-card { background:#1c1c1e; border:1px solid rgba(255,255,255,0.1); border-radius:16px; padding:14px; cursor:pointer; display:flex; flex-direction:column; gap:10px; position:relative; contain:layout style paint; }
+                .livetv-card:focus, .livetv-card.tv-focused { transform:scale3d(1.03,1.03,1); border-color:#ffffff; outline:3px solid #ffffff; outline-offset:-3px; background:#2c2c2e; }
+                .livetv-logo-box { height:68px; display:flex; align-items:center; justify-content:center; background:#0d0d0f; border-radius:10px; padding:6px; overflow:hidden; }
+                .livetv-logo-box img { max-height:56px; max-width:120px; object-fit:contain; }
+                body.webos-tv .player-osd.hidden { visibility:hidden !important; background:none !important; pointer-events:none !important; }
+                body.webos-tv .scrubber-ram-fill, body.webos-tv .scrubber-thumb { box-shadow:none !important; transition:none !important; }
+                body.webos-tv .hero-backdrop { filter:none !important; }
+                .livetv-logo-fallback { font-size:28px; font-weight:800; color:#8e8e93; }
+                .livetv-name { font-size:15px; font-weight:700; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+                .livetv-meta { font-size:12px; color:#aeaeb2; display:flex; align-items:center; justify-content:space-between; gap:6px; }
+                .livetv-live-badge { background:#ff3b30; color:#fff; font-size:10px; font-weight:800; padding:2px 7px; border-radius:6px; letter-spacing:0.5px; }
+                .livetv-fav-btn { position:absolute; top:10px; right:10px; background:rgba(0,0,0,0.55); border:none; color:#aeaeb2; border-radius:50%; width:30px; height:30px; cursor:pointer; font-size:13px; display:flex; align-items:center; justify-content:center; }
+                .livetv-fav-btn.is-fav { color:#ffd60a; }
+                .livetv-pager { display:flex; align-items:center; justify-content:center; gap:16px; margin-top:24px; }
+            </style>
+
+            <div class="livetv-header">
+                <h1 class="livetv-title"><span class="livetv-dot"></span> Live TV <span id="liveTvCounter" style="font-size:15px; font-weight:600; color:#aeaeb2; margin-left:6px;"></span></h1>
+                <div class="livetv-search-wrap">
+                    <input type="text" id="liveTvSearchInput" class="livetv-search-input" placeholder="Filtrar canal (Caracol, ESPN, Cine...)" oninput="onLiveTvSearchInput()">
+                    <button class="livetv-pill" onclick="promptCustomIptvUrl()"><i class="fa fa-plus"></i> Mi M3U</button>
+                </div>
+            </div>
+
+            <div class="livetv-pills" id="liveTvPills">
+                <button class="livetv-pill active" id="ltvPill_tdt" onclick="selectLiveTvCategory('tdt')">📡 TDTChannels (100% HD)</button>
+                <button class="livetv-pill" id="ltvPill_pluto" onclick="selectLiveTvCategory('pluto')">🎬 Pluto TV HD</button>
+                <button class="livetv-pill" id="ltvPill_co" onclick="selectLiveTvCategory('co')">🇨🇴 Colombia</button>
+                <button class="livetv-pill" id="ltvPill_fav" onclick="selectLiveTvCategory('fav')">⭐ Favoritos</button>
+                <button class="livetv-pill" id="ltvPill_spa" onclick="selectLiveTvCategory('spa')">🇪🇸 Español</button>
+                <button class="livetv-pill" id="ltvPill_sports" onclick="selectLiveTvCategory('sports')">⚽ Deportes</button>
+                <button class="livetv-pill" id="ltvPill_freetv" onclick="selectLiveTvCategory('freetv')">🌍 Free-TV</button>
+                <button class="livetv-pill" id="ltvPill_custom" onclick="selectLiveTvCategory('custom')">📂 Mi Lista</button>
+            </div>
+
+            <div id="liveTvGrid" class="livetv-grid">
+                <div style="color:#aeaeb2; padding:40px; grid-column:1/-1; text-align:center;">Cargando canales en vivo...</div>
+            </div>
+
+            <div class="livetv-pager" id="liveTvPager" style="display:none;">
+                <button class="livetv-pill" id="liveTvPrevBtn" onclick="changeLiveTvPage(-1)"><i class="fa fa-chevron-left"></i> Anterior</button>
+                <span id="liveTvPageInfo" style="color:#e5e5ea; font-size:15px; font-weight:600;">Página 1 / 1</span>
+                <button class="livetv-pill" id="liveTvNextBtn" onclick="changeLiveTvPage(1)">Siguiente <i class="fa fa-chevron-right"></i></button>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- ========================================================
+         5. REPRODUCTOR UNIVERSAL APPLE TV / IPADOS
+         ======================================================== -->
+    <div class="player-modal-backdrop" id="playerModal">
+        <div class="player-viewport-container" id="playerBox" onmousemove="handlePlayerUserActivity()" ontouchstart="handlePlayerUserActivity()">
+            
+            <!-- AVPlayer Nativo para iPadOS / Safari / AirPlay 2 -->
+            <video id="nativeVideo" playsinline webkit-playsinline x-webkit-airplay="allow" airplay="allow" crossorigin="anonymous"></video>
+
+            <!-- Fallback Fail-Safe Iframe (Cero Fallos Garantizado) -->
+            <!-- IFRAME EXTIRPADO DEFINITIVAMENTE: 0 Anuncios, 100% AVPlayer Nativo -->
+            <iframe id="fallbackIframe" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen playsinline webkit-playsinline style="width:100%; height:100%; border:none; background:#000; display:none;"></iframe>
+
+            <!-- SOBERANO ANTI-COLLISION DOM SUBTITLE OVERLAY (Garantizado en iPad/iOS/Safari) -->
+            <div id="soberanoHardsubMask" class="soberano-hardsub-mask"></div>
+            <div id="soberanoSubOverlay" class="soberano-sub-overlay"></div>
+
+            <!-- Countdown Card: Auto-reproducir siguiente episodio (Apple TV / Netflix) -->
+            <div class="next-ep-card" id="nextEpCard" style="display:none;">
+                <div class="next-ep-header-tag">
+                    <i class="fa fa-forward-fast" style="color:#30d158;"></i> Siguiente Episodio
+                </div>
+                <div class="next-ep-series-name" id="nextEpCardSeries">Nombre de la Serie</div>
+                <div class="next-ep-target-title" id="nextEpCardTitle">Episodio 2</div>
+                <div class="next-ep-progress-bar">
+                    <div class="next-ep-progress-fill" id="nextEpProgressFill"></div>
+                </div>
+                <div class="next-ep-card-actions">
+                    <button class="btn-next-now btn-ctrl" id="btnNextNow" onclick="triggerNextEpisodeNow()">
+                        <i class="fa fa-play"></i> Reproducir ya (<span id="nextEpSecDisplay">5</span>s)
+                    </button>
+                    <button class="btn-next-cancel btn-ctrl" id="btnNextCancel" onclick="cancelNextEpisodeCountdown(true)">
+                        <i class="fa fa-times"></i> Cancelar
+                    </button>
+                </div>
+            </div>
+
+            <!-- OSD Overlays -->
+            <div class="player-osd" id="playerOSD">
+                <!-- Top Header -->
+                <div class="player-header-osd">
+                    <div class="player-header-top-row">
+                        <div class="player-titles">
+                            <div class="player-series-title" id="playerSeriesTitle">Mushoku Tensei</div>
+                            <div class="player-ep-title" id="playerEpTitle">Episodio 1: Reencarnación sin empleo</div>
+                        </div>
+                        <button class="btn-close-player" onclick="closePlayer()" title="Cerrar reproductor">
+                            <i class="fa fa-times"></i>
+                        </button>
+                    </div>
+                    <div class="player-server-pills" id="playerServerPills" style="display:none;"></div>
+                </div>
+
+                <!-- Bottom Controls Bar -->
+                <div class="player-bottom-controls">
+                    <!-- Dual-Track Scrubber with Subtle RAM Indicator -->
+                    <div class="scrubber-container" id="scrubberContainer" tabindex="0" onclick="seekScrubber(event)">
+                        <div class="scrubber-track">
+                            <div class="scrubber-ram-fill" id="ramScrubberFill" title="Búfer RAM"></div>
+                            <div class="scrubber-play-fill" id="playScrubberFill"></div>
+                        </div>
+                        <div class="scrubber-thumb-rail" id="scrubberThumbRail"><div class="scrubber-thumb" id="scrubberThumb"></div></div>
+                    </div>
+
+                    <!-- Button Controls (Clean Apple TV Layout) -->
+                    <div class="controls-toolbar">
+                        <div class="left-controls">
+                            <!-- Retroceder 10s -->
+                            <button class="btn-ctrl btn-seek" id="btnRewind10" onclick="seekRelative(-10); showToast('⏪ -10s');" title="Retroceder 10 segundos">
+                                <i class="fa fa-rotate-left"></i> <span class="btn-text">-10s</span>
+                            </button>
+
+                            <!-- Play / Pause -->
+                            <button class="btn-ctrl play-pause" id="btnPlayPause" onclick="togglePlayPause()">
+                                <i class="fa fa-play" id="playIcon"></i> <span id="playBtnText" class="btn-text">Reproducir</span>
+                            </button>
+
+                            <!-- Adelantar 10s -->
+                            <button class="btn-ctrl btn-seek" id="btnForward10" onclick="seekRelative(10); showToast('⏩ +10s');" title="Adelantar 10 segundos">
+                                <i class="fa fa-rotate-right"></i> <span class="btn-text">+10s</span>
+                            </button>
+
+                            <div class="time-display" id="timeDisplay">0:00 / 0:00</div>
+                        </div>
+
+                        <div class="right-controls">
+                            <!-- Episodio Anterior -->
+                            <button class="btn-ctrl series-only-ctrl" id="btnPrevEp" onclick="playAdjacentEpisode(-1)" title="Episodio Anterior">
+                                <i class="fa fa-backward-step"></i> <span class="btn-text">Ant</span>
+                            </button>
+
+                            <!-- Siguiente Episodio -->
+                            <button class="btn-ctrl series-only-ctrl" id="btnNextEp" onclick="playAdjacentEpisode(1)" title="Siguiente Episodio">
+                                <i class="fa fa-forward-step"></i> <span class="btn-text">Sig</span>
+                            </button>
+
+                            <!-- Auto-reproducir Siguiente Episodio (Toggle ON/OFF) -->
+                            <button class="btn-ctrl series-only-ctrl" id="btnAutoPlayNext" onclick="toggleAutoPlayNext()" title="Auto-reproducir siguiente episodio al terminar">
+                                <i class="fa fa-forward-fast" id="autoPlayIcon"></i> <span class="btn-text" id="autoPlayText">Auto</span>
+                            </button>
+
+                            <!-- Lista de Episodios -->
+                            <button class="btn-ctrl series-only-ctrl" id="btnListEps" onclick="openEpisodesFromPlayer()" title="Lista de Episodios">
+                                <i class="fa fa-list"></i> <span class="btn-text">Lista</span>
+                            </button>
+
+                            <!-- @only mobile -->
+                            <!-- AirPlay Nativo (Apple TV / iOS Safari) -->
+                            <button class="btn-ctrl btn-airplay" id="btnAirPlay" onclick="triggerAirPlay()" title="Transmitir con AirPlay" style="display:none;">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" style="vertical-align:middle;">
+                                    <path d="M6 17h12l-6-6zM4 19h16v2H4z"/>
+                                </svg>
+                                <span class="btn-text" style="margin-left:4px;">AirPlay</span>
+                            </button>
+
+                            <!-- Pantalla Completa Nativa iOS (Activa Reproductor Nativo de Apple) -->
+                            <button class="btn-ctrl btn-fullscreen-ios" id="btnFullscreenIos" onclick="toggleNativeFullscreen()" title="Pantalla Completa Nativa">
+                                <i class="fa fa-expand"></i>
+                            </button>
+                            <!-- @end-only -->
+
+                            <!-- Idioma de Audio (Desplegable compacto — solo Películas y Series) -->
+                            <div class="audio-lang-dropdown-wrap" id="audioLangDropdownWrap">
+                                <button class="btn-ctrl" id="btnAudioLangDropdown" onclick="toggleAudioLangDropdown()" title="Seleccionar idioma de audio">
+                                    <i class="fa fa-globe"></i> <span id="audioLangBtnText">Original</span> <i class="fa fa-caret-up" style="margin-left:3px; font-size:11px;"></i>
+                                </button>
+                                <div class="audio-lang-menu" id="audioLangMenu" role="menu"></div>
+                            </div>
+
+                            <!-- Subtítulos Español CC (Desactivado por defecto; busca y ancla en español solo al presionarlo) -->
+                            <button class="btn-ctrl" id="btnSubToggle" onclick="toggleSubtitles()" title="Buscar y anclar subtítulos en español">
+                                <i class="fa fa-closed-captioning"></i> <span id="subStatusText">OFF</span>
+                            </button>
+                            <!-- Alternar Pista de Subtítulos si hay múltiples -->
+                            <button class="btn-ctrl" id="btnSubTrackSwitch" onclick="switchSpanishSubTrack()" title="Cambiar pista de subtítulos en español" style="display:none; padding:6px 10px; font-size:11px;">
+                                <i class="fa fa-layer-group"></i> <span id="subTrackText">Pista 1</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Subtítulos Sync Micro-Ajuste Calibrador Row -->
+                    <div class="player-sync-toolbar" id="playerSyncToolbar">
+                        <div class="sub-sync-group">
+                            <span style="font-size:11px; color:#aaa; font-weight:600;"><i class="fa fa-stopwatch"></i> Sync:</span>
+                            <button class="btn-ctrl" id="btnSubSyncMinus1" onclick="adjustSubSync(-1.0)" title="Atrasar 1s" style="padding:4px 6px; font-size:11px;">-1s</button>
+                            <button class="btn-ctrl" id="btnSubSyncMinus" onclick="adjustSubSync(-0.5)" title="Atrasar 0.5s" style="padding:4px 6px; font-size:11px;">-0.5s</button>
+                            <span id="subSyncBadge" style="font-size:12px; color:#30d158; font-weight:800; min-width:32px; text-align:center;">0s</span>
+                            <button class="btn-ctrl" id="btnSubSyncPlus" onclick="adjustSubSync(0.5)" title="Adelantar 0.5s" style="padding:4px 6px; font-size:11px;">+0.5s</button>
+                            <button class="btn-ctrl" id="btnSubSyncPlus1" onclick="adjustSubSync(1.0)" title="Adelantar 1s" style="padding:4px 6px; font-size:11px;">+1s</button>
+                            <button class="btn-ctrl" id="btnSubSyncReset" onclick="setSubSyncOffset(0.0)" title="Reiniciar a 0s" style="padding:4px 6px; font-size:11px;"><i class="fa fa-rotate-left"></i></button>
+                        </div>
+                        <!-- Leyenda de colores del mando LG -->
+                        <div class="remote-colors-legend" style="display:inline-flex; align-items:center; gap:8px; margin-left:10px; font-size:10px; color:#888;">
+                            <span><span style="color:#ff453a;">●</span> -0.5s</span>
+                            <span><span style="color:#0a84ff;">●</span> +0.5s</span>
+                            <span><span style="color:#30d158;">●</span> 0s</span>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================
+         6. MODAL SHEET: EPISODIOS & DETALLES
+         ======================================================== -->
+    <div class="sheet-overlay" id="sheetOverlay" onclick="closeSheet(event)">
+        <div class="sheet-modal" onclick="event.stopPropagation()">
+            <div class="sheet-header-banner">
+                <img class="sheet-banner-img" id="sheetBannerImg" decoding="async" src="" alt="Banner" onerror="handleImageError(this)">
+                <div class="sheet-banner-grad"></div>
+                <button class="sheet-close-btn" onclick="closeSheet()"><i class="fa fa-times"></i></button>
+            </div>
+
+            <div class="sheet-body">
+                <div>
+                    <h2 class="sheet-title" id="sheetTitle">Mushoku Tensei</h2>
+                    <div class="sheet-meta-badges" id="sheetBadges">
+                        <span class="meta-badge">4K HDR</span>
+                        <span class="meta-badge">1080p</span>
+                    </div>
+                </div>
+
+                <p class="sheet-synopsis" id="sheetSynopsis"></p>
+
+                <!-- Barra de Solapas de Temporadas (Apple TV HIG - Sticky) -->
+                <div class="season-bar-container" id="seasonBarContainer" style="display:none;">
+                    <div class="season-bar-header">
+                        <span class="season-bar-label"><i class="fa fa-layer-group" style="color:#38bdf8;"></i> Temporadas</span>
+                        <span class="season-count-badge" id="seasonCountBadge">4 Disponibles</span>
+                    </div>
+                    <!-- Solapas horizontales directas de 1 solo toque -->
+                    <div class="season-tabs-row" id="seasonTabsRow"></div>
+                </div>
+
+                <!-- Action Bar para Películas y Series (Servidor + Subtítulos) -->
+                <div class="sheet-action-bar" id="sheetActionBar" style="display:none;">
+                    <button class="btn-apple-primary" id="btnSheetPlayMovie" onclick="playActiveMovie()"><i class="fa fa-play"></i> Reproducir Película</button>
+                    <div class="sheet-server-picker">
+                        <label>Audio / Reproductor:</label>
+                        <select id="sheetServerSelect">
+                            <option value="direct_native" selected>⚡ Stream Nativo (0 Anuncios • AVPlayer)</option>
+                            <option value="audio_latino">🇲🇽 Priorizar Audio Latino</option>
+                            <option value="audio_castellano">🇪🇸 Priorizar Audio Castellano</option>
+                            <option value="audio_sub">🇺🇸 Original + Subtítulos Español</option>
+                        </select>
+                    </div>
+                    <button class="btn-apple-secondary" onclick="triggerSubUpload()" title="Cargar subtítulo externo (.srt / .vtt)"><i class="fa fa-file-arrow-up"></i> Subir .SRT</button>
+                    <span class="sub-es-indicator"><i class="fa fa-closed-captioning"></i> Sub ES Bajo Demanda</span>
+                </div>
+
+                <!-- Lista de Episodios -->
+                <div class="episodes-list" id="sheetEpisodesList"></div>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- ========================================================
+         7. MODAL DE BÚSQUEDA UNIVERSAL APPLE TV
+         ======================================================== -->
+    <!-- ========================================================
+         6.5. MODAL DE ENJAMBRE SOBERANO (SELECTOR DE TORRENTS)
+         ======================================================== -->
+    <div class="sheet-overlay" id="soberanoSwarmModal" onclick="closeSoberanoSwarmModal(event)" style="z-index:8000;">
+        <div class="sheet-modal" onclick="event.stopPropagation()" style="max-width:min(1080px, 92vw); width:100%;">
+            <div class="sheet-header-banner" style="height:190px;">
+                <img class="sheet-banner-img" id="soberanoSwarmBanner" decoding="async" src="" alt="Banner" onerror="handleImageError(this)">
+                <div class="sheet-banner-grad"></div>
+                <button class="sheet-close-btn" onclick="closeSoberanoSwarmModal()"><i class="fa fa-times"></i></button>
+            </div>
+
+            <div class="sheet-body">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px;">
+                    <div>
+                        <h2 class="sheet-title" id="soberanoSwarmTitle">Título</h2>
+                        <div class="sheet-meta-badges" id="soberanoSwarmBadges">
+                            <span class="meta-badge" style="background:rgba(217,70,239,0.2); color:#f0abfc;"><i class="fa fa-infinity"></i> Panteón Swarm</span>
+                            <span class="meta-badge" id="soberanoSwarmTypeBadge">Película</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Selector de Temporada / Episodio si es Serie o Anime (Apple TV HIG Carrusel de Pastillas) -->
+                <div id="soberanoEpisodeSelectorBar" style="display:none; margin:14px 0; padding:12px 14px; background:rgba(255,255,255,0.04); border-radius:14px; border:1px solid rgba(255,255,255,0.08);">
+                    <div style="margin-bottom:10px;">
+                        <div style="font-size:11.5px; font-weight:700; color:#e879f9; text-transform:uppercase; letter-spacing:0.6px; margin-bottom:6px; display:flex; align-items:center; gap:6px;">
+                            <i class="fa fa-layer-group"></i> Temporada:
+                        </div>
+                        <div id="soberanoSeasonTabs" class="season-tabs-row" style="margin:0; padding:0 0 4px 0; gap:8px;"></div>
+                    </div>
+                    <div>
+                        <div style="font-size:11.5px; font-weight:700; color:#38bdf8; text-transform:uppercase; letter-spacing:0.6px; margin-bottom:6px; display:flex; align-items:center; gap:6px;">
+                            <i class="fa fa-list-ol"></i> Episodio:
+                        </div>
+                        <div id="soberanoEpisodeTabs" class="season-tabs-row" style="margin:0; padding:0 0 4px 0; gap:8px;"></div>
+                    </div>
+                </div>
+
+                <div style="margin:16px 0 10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                    <div style="display:flex; align-items:center; gap:10px;">
+                        <span style="font-size:14px; font-weight:700; color:#fff;"><i class="fa fa-server" style="color:#e879f9;"></i> Enjambre de Torrents Disponibles</span>
+                        <button class="filter-pill" id="btnSwarmSpanishFilter" onclick="toggleSwarmSpanishFilter()" style="padding:3px 10px; font-size:11.5px; border-radius:12px; background:rgba(255,159,10,0.18); border-color:rgba(255,159,10,0.4); color:#ffd60a;">
+                            <i class="fa fa-language"></i> 🇪🇸 Solo Español
+                        </button>
+                    </div>
+                    <span id="soberanoTorrentCountBadge" style="font-size:12px; color:var(--text-muted); background:rgba(255,255,255,0.08); padding:4px 10px; border-radius:20px;">Consultando...</span>
+                </div>
+
+                <!-- Lista de Torrents Reales con Seeds, Calidad y Botón Play Directo en RAM -->
+                <div id="soberanoTorrentList" style="max-height:460px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding-right:4px;">
+                    <div style="color:var(--text-muted); padding:30px; text-align:center;"><i class="fa fa-spinner fa-spin fa-2x"></i><p style="margin-top:10px;">Consultando enjambre global de torrents...</p></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="search-modal-backdrop" id="searchModal" onclick="closeSearchModal(event)">
+        <div class="search-box-wrap" onclick="event.stopPropagation()">
+            <i class="fa fa-search search-icon-pos"></i>
+            <input type="text" id="universalSearchInput" class="search-input-field" placeholder="Buscar animes, series, temporadas (ej. Solo Leveling, Bleach)..." oninput="onSearchInput(this.value)">
+            <button class="search-close-x" onclick="closeSearchModal()"><i class="fa fa-times"></i></button>
+        </div>
+
+        <div class="search-results-grid" id="searchResultsGrid" onclick="event.stopPropagation()">
+            <!-- Dinámico -->
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div class="toast-pill" id="toastPill">Reproduciendo vía servidor alternativo</div>
+
+    <!-- Barra de Navegación Flotante Inferior (iOS Native) -->
+    <nav class="mobile-tab-bar">
+        <button class="mobile-tab-item active" id="mTabAnime" onclick="switchMediaTab('anime')">
+            <i class="fa fa-torii-gate"></i>
+            <span>Anime</span>
+        </button>
+        <button class="mobile-tab-item" id="mTabMovies" onclick="switchMediaTab('movies')">
+            <i class="fa fa-film"></i>
+            <span>Películas</span>
+        </button>
+        <button class="mobile-tab-item" id="mTabSeries" onclick="switchMediaTab('series')">
+            <i class="fa fa-tv"></i>
+            <span>Series</span>
+        </button>
+        <button class="mobile-tab-item" id="mTabSoberano" onclick="switchMediaTab('soberano')">
+            <i class="fa fa-infinity" style="color:#e879f9;"></i>
+            <span>Panteón</span>
+        </button>
+        <button class="mobile-tab-item" id="mTabLiveTv" onclick="switchMediaTab('livetv')">
+            <i class="fa fa-broadcast-tower" style="color:#ff453a;"></i>
+            <span>Live TV</span>
+        </button>
+        <button class="mobile-tab-item" id="mTabSearch" onclick="openSearchModal()">
+            <i class="fa fa-search"></i>
+            <span>Buscar</span>
+        </button>
+    </nav>
+
+    <!-- Hidden Subtitle Input -->
+    <input type="file" id="subFileInput" accept=".srt,.vtt" style="display:none;" onchange="handleSubFileSelected(event)">
+
+    <!-- ========================================================
+         8. SCRIPT DEL SISTEMA SOBERANO APPLE TV
+         ======================================================== -->

@@ -2,6 +2,14 @@
 set -e
 REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
 TV_PORT="9922"
+ROOT_DIR="$(cd "$REPO_DIR/.." && pwd)"
+PY=/opt/homebrew/bin/python3; [ -x "$PY" ] || PY=python3
+
+# Dos interfaces desde clients/: TV (app/index.html -> tv_ui.html) e iPad/móvil (clients/dist/mobile.html -> ipad_vault.html)
+echo "==> Construyendo interfaces TV + iPad/móvil (clients/build.py)..."
+"$PY" "$ROOT_DIR/clients/build.py"
+TV_HTML="$REPO_DIR/app/index.html"
+MOBILE_HTML="$ROOT_DIR/clients/dist/mobile.html"
 SSH_KEY="$HOME/.ssh/tv_webos"
 
 echo "==> Ejecutando Guard de Sintaxis y Compatibilidad Node 8.12..."
@@ -10,8 +18,10 @@ echo "==> Ejecutando Guard de Sintaxis y Compatibilidad Node 8.12..."
 const fs = require("fs");
 const svc = [fs.readFileSync("'"$REPO_DIR"'/service/service.js", "utf8")].concat(fs.readdirSync("'"$REPO_DIR"'/service/lib").map(function(f){return fs.readFileSync("'"$REPO_DIR"'/service/lib/"+f,"utf8");})).join("\n");
 if (/\bnew\s+URL\s*\(/.test(svc)) { console.error("FATAL: service.js usa new URL() incompatible con Node 8.12"); process.exit(1); }
-const html = fs.readFileSync("'"$REPO_DIR"'/app/index.html", "utf8");
-[...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)].forEach(m => { if (m[1].trim()) new Function(m[1]); });
+["'"$TV_HTML"'", "'"$MOBILE_HTML"'"].forEach(function (f) {
+  const html = fs.readFileSync(f, "utf8");
+  [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)].forEach(m => { if (m[1].trim()) new Function(m[1]); });
+});
 console.log("==> Guard pre-despliegue OK.");
 '
 
@@ -39,7 +49,8 @@ mkdir -p "$STAGE/app" "$STAGE/service" "$OUT"
 
 cp "$REPO_DIR/app/appinfo.json" "$STAGE/app/"
 [ -d "$REPO_DIR/assets" ] && cp "$REPO_DIR/assets/"*.png "$STAGE/app/" 2>/dev/null || true
-cp "$REPO_DIR/app/index.html" "$STAGE/app/ipad_vault.html"
+cp "$TV_HTML" "$STAGE/app/tv_ui.html"
+cp "$MOBILE_HTML" "$STAGE/app/ipad_vault.html"
 
 MAC_IP=$(ifconfig en0 2>/dev/null | awk '/inet / {print $2; exit}')
 [ -z "$MAC_IP" ] && MAC_IP=$(ifconfig en1 2>/dev/null | awk '/inet / {print $2; exit}')
@@ -61,7 +72,8 @@ else
     echo "FATAL: falta $REPO_DIR/service/secrets.json (tmdb_api_key, cuevana_key). No se despliega un servicio sin sus secretos."
     exit 1
 fi
-cp "$REPO_DIR/app/index.html" "$STAGE/service/ipad_vault.html"
+cp "$TV_HTML" "$STAGE/service/tv_ui.html"
+cp "$MOBILE_HTML" "$STAGE/service/ipad_vault.html"
 
 cat << EOF > "$STAGE/app/index.html"
 <!DOCTYPE html>
@@ -69,7 +81,7 @@ cat << EOF > "$STAGE/app/index.html"
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Soberano Hub</title>
+<title>Panteón Streaming</title>
 <style>
   body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; font-family: -apple-system, BlinkMacSystemFont, sans-serif; color: #fff; }
   #loader { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; text-align: center; padding: 24px; box-sizing: border-box; }
@@ -89,7 +101,7 @@ cat << EOF > "$STAGE/app/index.html"
   function redirect(baseUrl) {
     if (hasRedirected) return;
     hasRedirected = true;
-    window.location.replace(baseUrl + "/ipad?v=" + Date.now());
+    window.location.replace(baseUrl + "/tvapp?v=" + Date.now());
   }
 
   function wakeServiceViaLuna() {
@@ -161,7 +173,8 @@ echo "==> Instalando IPK en LG TV ($TV_IP)..."
 ares-install -d tv "$IPK_FILE"
 
 echo "==> Sincronizando copia en /media/developer/temp/..."
-scp -o StrictHostKeyChecking=no -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedKeyTypes=+ssh-rsa -P "$TV_PORT" -i "$SSH_KEY" "$REPO_DIR/app/index.html" "prisoner@$TV_IP:/media/developer/temp/ipad_vault.html"
+scp -o StrictHostKeyChecking=no -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedKeyTypes=+ssh-rsa -P "$TV_PORT" -i "$SSH_KEY" "$MOBILE_HTML" "prisoner@$TV_IP:/media/developer/temp/ipad_vault.html"
+scp -o StrictHostKeyChecking=no -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedKeyTypes=+ssh-rsa -P "$TV_PORT" -i "$SSH_KEY" "$TV_HTML" "prisoner@$TV_IP:/media/developer/temp/tv_ui.html"
 scp -o StrictHostKeyChecking=no -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedKeyTypes=+ssh-rsa -P "$TV_PORT" -i "$SSH_KEY" "$REPO_DIR/service/service.js" "prisoner@$TV_IP:/media/developer/temp/server.js"
 scp -o StrictHostKeyChecking=no -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedKeyTypes=+ssh-rsa -P "$TV_PORT" -i "$SSH_KEY" "$REPO_DIR/service/aligner.json" "prisoner@$TV_IP:/media/developer/temp/aligner.json"
 scp -o StrictHostKeyChecking=no -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedKeyTypes=+ssh-rsa -P "$TV_PORT" -i "$SSH_KEY" "$REPO_DIR/service/secrets.json" "prisoner@$TV_IP:/media/developer/temp/secrets.json"
@@ -169,7 +182,7 @@ scp -o StrictHostKeyChecking=no -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedK
 ssh -o StrictHostKeyChecking=no -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedKeyTypes=+ssh-rsa -p "$TV_PORT" -i "$SSH_KEY" "prisoner@$TV_IP" "mkdir -p /media/developer/temp/lib"
 scp -o StrictHostKeyChecking=no -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedKeyTypes=+ssh-rsa -P "$TV_PORT" -i "$SSH_KEY" "$REPO_DIR"/service/lib/*.js "prisoner@$TV_IP:/media/developer/temp/lib/"
 
-echo "==> Relanzando Soberano Hub en LG TV..."
+echo "==> Relanzando Panteón Streaming en LG TV..."
 ares-launch -d tv --close com.soberano.appletvhub >/dev/null 2>&1 || true
 sleep 1
 ares-launch -d tv com.soberano.appletvhub

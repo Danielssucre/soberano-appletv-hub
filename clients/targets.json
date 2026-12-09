@@ -1,0 +1,18 @@
+{
+  "tv": {
+    "out": "tv_webos/app/index.html",
+    "head": ["shared/head.html"],
+    "css": ["shared/styles.css"],
+    "body": ["shared/body.html"],
+    "js": ["shared/js/*.js", "tv/js/*.js"],
+    "tail": ["shared/tail.html"]
+  },
+  "mobile": {
+    "out": "clients/dist/mobile.html",
+    "head": ["shared/head.html"],
+    "css": ["shared/styles.css"],
+    "body": ["shared/body.html"],
+    "js": ["shared/js/*.js", "mobile/js/*.js"],
+    "tail": ["shared/tail.html"]
+  }
+}

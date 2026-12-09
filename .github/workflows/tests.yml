@@ -13,6 +13,8 @@ jobs:
         run: cd daemon && npm ci && npm test
       - name: TV service
         run: cd tv_webos && for f in test/*.test.js; do node --test "$f" || exit 1; done
+      - name: Interfaces (build TV + iPad/móvil al día)
+        run: python -m unittest discover -s clients -p "test_*.py"
       - name: Proxy y scripts
         run: |
           python -m unittest discover -s proxy -p "test_*.py"

@@ -62,13 +62,14 @@ try {
 const PORT = 9099;
 const BIND_HOST = '0.0.0.0';
 
-// Resolution paths for files — pick the newest modified file so IPK and hot-patches never serve stale UI
-function findIpadVaultHtml() {
+// Resolution paths for files — pick the newest modified file so IPK and hot-patches never serve stale UI.
+// Dos interfaces (clients/build.py): tv_ui.html = build TV (control remoto), ipad_vault.html = build iPad/móvil.
+function findUiHtml(fileName) {
     const candidates = [
-        '/media/developer/temp/ipad_vault.html',
-        path.join(__dirname, 'ipad_vault.html'),
-        path.join(__dirname, '../com.soberano.appletvhub/ipad_vault.html'),
-        '/media/developer/apps/usr/palm/applications/com.soberano.appletvhub/ipad_vault.html'
+        '/media/developer/temp/' + fileName,
+        path.join(__dirname, fileName),
+        path.join(__dirname, '../com.soberano.appletvhub/' + fileName),
+        '/media/developer/apps/usr/palm/applications/com.soberano.appletvhub/' + fileName
     ];
     let bestPath = null;
     let bestMtime = -1;
@@ -4620,9 +4621,16 @@ const server = http.createServer(async (req, res) => {
         return res.end('hls.min.js not found');
     }
 
-    // Web UI Presentation
-    if (parsed.pathname === '/' || parsed.pathname === '/ipad' || parsed.pathname === '/tablet' || parsed.pathname === '/ipad_vault.html') {
-        const filePath = findIpadVaultHtml();
+    // Web UI Presentation: /tvapp = interfaz de TV; /ipad, /tablet, /mobile, /movil = interfaz iPad/móvil;
+    // "/" elige según el navegador (webOS/Smart TV -> TV, resto -> móvil).
+    const uiPaths = { '/tvapp': 'tv', '/ipad': 'mobile', '/tablet': 'mobile', '/mobile': 'mobile', '/movil': 'mobile', '/ipad_vault.html': 'mobile' };
+    let uiKind = uiPaths[parsed.pathname];
+    if (parsed.pathname === '/') {
+        uiKind = /Web0S|webOS|SmartTV|NetCast/i.test(String(req.headers['user-agent'] || '')) ? 'tv' : 'mobile';
+    }
+    if (uiKind) {
+        // Si aún no existe el build de TV (despliegue antiguo) se usa el único que haya.
+        const filePath = uiKind === 'tv' ? (findUiHtml('tv_ui.html') || findUiHtml('ipad_vault.html')) : findUiHtml('ipad_vault.html');
         if (filePath && fs.existsSync(filePath)) {
             const html = fs.readFileSync(filePath);
             res.writeHead(200, {
@@ -4635,7 +4643,7 @@ const server = http.createServer(async (req, res) => {
             return res.end(html);
         } else {
             res.writeHead(404, { 'Content-Type': 'text/plain' });
-            return res.end('ipad_vault.html not found on device');
+            return res.end('UI (' + uiKind + ') not found on device');
         }
     }
 

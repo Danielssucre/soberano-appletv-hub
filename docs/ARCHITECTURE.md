@@ -6,7 +6,8 @@
 | Proxy HTTP/HLS/DLNA | `proxy/` | Python 3 | 9099 | Scrapers, proxy HLS, DLNA, guardas SSRF |
 | Aligner | `aligner/` | Python (MLX Whisper) | — | Sincronía de subtítulos |
 | Web | `web/` | HTML/JS | — | Cliente de navegador |
-| App + servicio TV | `tv_webos/` | webOS 5 (Node 8.12, CommonJS) | — | UI (`app/`), servicio (`service/`), deploy (`deploy_to_tv.sh`) |
+| Interfaces | `clients/` | HTML/JS (build Python) | — | Fuentes comunes + TV + iPad/móvil; `build.py` genera ambas (ver `clients/README.md`) |
+| App + servicio TV | `tv_webos/` | webOS 5 (Node 8.12, CommonJS) | — | UI TV generada (`app/index.html`), servicio (`service/`), deploy (`deploy_to_tv.sh`) |
 | Scripts | `scripts/` | Python/shell | — | Rotación de logs, LaunchAgents |
 
 ## Módulos puros (ya extraídos y con tests)
@@ -21,9 +22,16 @@
 | `tv_webos/service/service.js` | ~6.0k | Ya salieron 3 módulos a `service/lib/`. Siguen: TMDB, scrapers y rutas HTTP. Restricción: Node 8.12, sin `?.`, `??`, `new URL()`. |
 | `daemon/soberano_torrent_daemon.js` | ~2.2k | Ya salieron chunk_store e iptv_engine. Queda `handleRequest` (~1.2k líneas): separar rutas por dominio. |
 | `proxy/anime_stream_proxy.py` | ~3.4k | Salieron las utilidades VTT. Lo demás comparte estado global (cachés, hilos) y la clase del handler (~1.8k líneas): dividirlo exige pasar ese estado a objetos. |
-| `tv_webos/app/index.html` | 1.3 MB | Se sirve también como `ipad_vault.html` desde el servicio de la TV, que no tiene rutas para archivos externos. Dividirlo exige antes agregar esas rutas o un paso de empaquetado. |
+| `tv_webos/app/index.html` | 1.5 MB (generado) | Ya dividido en `clients/` (29 secciones JS, CSS, HTML) con builds separados TV / iPad-móvil. Siguiente paso posible: sacar la bóveda base (`005-boveda-local-base.js`, ~6.3k líneas de datos) a JSON. |
 
 Regla: cada extracción va en su propio commit, con tests y una prueba en vivo antes del deploy.
 
 ## Seguridad
 Secretos en `tv_webos/service/secrets.json` (ignorado por git). Guardas de LAN, Host/Origin, SSRF con IP fijada, límites de tamaño y rutas `/hls/` estrictas. Detalle en el README.
+
+## Interfaces y rutas
+| Ruta | Servicio TV (192.168.128.5:9099) | Proxy Mac (:9099) |
+|---|---|---|
+| `/tvapp` | build TV | build TV (respaldo del lanzador) |
+| `/ipad`, `/tablet`, `/mobile`, `/movil` | build iPad/móvil | build iPad/móvil |
+| `/` | según navegador (webOS → TV, resto → móvil) | — |

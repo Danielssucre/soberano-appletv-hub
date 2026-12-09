@@ -1861,9 +1861,18 @@ class StreamProxyHandler(BaseHTTPRequestHandler):
                     self.safe_write(tv_bytes)
                 return
 
-        # 1. Serve iPad Web UI directly
-        if parsed.path in ('/ipad', '/tablet', '/ipad_vault.html'):
-            ipad_path = os.path.join(WEB_DIR, 'ipad_vault.html')
+        # 1. Interfaces web (builds de clients/build.py):
+        #    /tvapp -> interfaz de TV (respaldo de la app LG cuando el servicio de la TV no responde)
+        #    /ipad, /tablet, /mobile, /movil -> interfaz iPad/móvil (web/ipad_vault.html queda como respaldo antiguo)
+        ui_path = None
+        if parsed.path == '/tvapp':
+            ui_path = os.path.join(PROJECT_ROOT, 'tv_webos', 'app', 'index.html')
+        elif parsed.path in ('/ipad', '/tablet', '/mobile', '/movil', '/ipad_vault.html'):
+            ui_path = os.path.join(PROJECT_ROOT, 'clients', 'dist', 'mobile.html')
+            if not os.path.exists(ui_path):
+                ui_path = os.path.join(WEB_DIR, 'ipad_vault.html')
+        if ui_path:
+            ipad_path = ui_path
             if os.path.exists(ipad_path):
                 with open(ipad_path, 'rb') as f:
                     ipad_bytes = f.read()
