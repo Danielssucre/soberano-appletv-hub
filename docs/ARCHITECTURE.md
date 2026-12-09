@@ -12,12 +12,12 @@
 ## Módulos puros (ya extraídos y con tests)
 - `daemon/`: `net_guards.js`, `copy_policy.js`, `osdb_hash.js`, `process_guard.js`, `safe_paths.js`
 - `proxy/net_guards.py`
-- `tv_webos/service/service.js` contiene bloques puros delimitados por `// BEGIN … / END` (torrent-quality, subtitle-rank, request-guard) que los tests extraen.
+- `tv_webos/service/lib/`: `torrent_quality.js`, `subtitle_rank.js`, `request_guard.js` (extraídos de `service.js`; el deploy los copia a la TV).
 
 ## Monolitos pendientes de dividir
 | Archivo | Líneas | Plan |
 |---|---|---|
-| `tv_webos/service/service.js` | ~6.1k | Mover los bloques BEGIN/END a `service/lib/*.js` (el deploy debe copiar `service/lib`). Restricción: Node 8.12, sin `?.`, `??`, `new URL()`. |
+| `tv_webos/service/service.js` | ~6.0k | Ya salieron 3 módulos a `service/lib/`. Siguen: TMDB, scrapers y rutas HTTP. Restricción: Node 8.12, sin `?.`, `??`, `new URL()`. |
 | `daemon/soberano_torrent_daemon.js` | ~3.4k | Extraer motor IPTV y chunk store a `daemon/lib/`. |
 | `proxy/anime_stream_proxy.py` | ~3.5k | Separar scrapers, HLS y DLNA en módulos. |
 | `tv_webos/app/index.html` | 1.3 MB | Mover scripts y CSS inline a archivos externos. |
