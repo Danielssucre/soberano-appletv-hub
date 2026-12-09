@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 
-const src = fs.readFileSync(path.join(__dirname, '..', 'service', 'service.js'), 'utf8');
+const src = fs.readFileSync(path.join(__dirname, '..', 'service', 'lib', 'torrent_quality.js'), 'utf8');
 const m = src.match(/\/\/ BEGIN torrent-quality[\s\S]*?\/\/ END torrent-quality/);
 assert.ok(m, 'no se encontró el bloque torrent-quality en service.js');
 const block = m[0];

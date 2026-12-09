@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 
-const src = fs.readFileSync(path.join(__dirname, '..', 'service', 'service.js'), 'utf8');
+const src = fs.readFileSync(path.join(__dirname, '..', 'service', 'lib', 'subtitle_rank.js'), 'utf8');
 const m = src.match(/\/\/ BEGIN subtitle-rank[\s\S]*?\/\/ END subtitle-rank/);
 assert.ok(m, 'no se encontró el bloque subtitle-rank en service.js');
 const block = m[0];

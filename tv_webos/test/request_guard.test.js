@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 
-const src = fs.readFileSync(path.join(__dirname, '..', 'service', 'service.js'), 'utf8');
+const src = fs.readFileSync(path.join(__dirname, '..', 'service', 'lib', 'request_guard.js'), 'utf8');
 const m = src.match(/\/\/ BEGIN request-guard[\s\S]*?\/\/ END request-guard/);
 assert.ok(m, 'no se encontró el bloque request-guard en service.js');
 const block = m[0];

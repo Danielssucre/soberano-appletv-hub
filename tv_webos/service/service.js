@@ -2089,64 +2089,7 @@ async function translateEmbeddedEnglishVttIncremental(infoHash, rawEnVtt) {
     return { vtt: outVtt, hasUntranslated: hasUntranslated };
 }
 
-// BEGIN subtitle-rank (funciones puras, sin I/O; compatibles con Node 8.12; probadas en tv_webos/test/subtitle_rank.test.js)
-// Familia de release a partir de un texto (nombre de archivo o del subtítulo): bluray | web | hdtv | dvd | cam | ''
-function releaseFamily(text) {
-    var t = String(text || '').toLowerCase();
-    if (/\b(hd-?cam|cam-?rip|hd-?ts|tele-?sync)\b/.test(t)) return 'cam';
-    if (/\b(blu-?ray|bd-?rip|br-?rip|bdremux|remux)\b/.test(t)) return 'bluray';
-    if (/\bweb-?dl\b|\bweb-?rip\b|\bweb\b|\bamzn\b|\bnf\b|\bdsnp\b/.test(t)) return 'web';
-    if (/\b(hdtv|pdtv|tv-?rip|dvb-?rip)\b/.test(t)) return 'hdtv';
-    if (/\bdvd-?rip\b|\bdvd\b/.test(t)) return 'dvd';
-    return '';
-}
-
-// Grupo de release de un nombre de archivo: lo que sigue al último guion antes de la extensión ("...x264-GalaxyTV.mkv" -> "galaxytv").
-// YIFY/YTS no usan guion de grupo, se detectan por nombre.
-function releaseGroupFromFilename(filename) {
-    var f = String(filename || '').toLowerCase().replace(/\.(mkv|mp4|avi|m4v|mov|webm|ts)$/, '');
-    if (/\b(yify|yts)\b/.test(f)) return 'yify';
-    var m = /-([a-z0-9]{3,})(?:\[[^\]]*\])?$/.exec(f);
-    return m ? m[1] : '';
-}
-
-// Puntaje de un subtítulo de OpenSubtitles (formato del addon de Stremio) frente al archivo que se reproduce.
-// sub: { movieReleaseName, subtitleFileName, releaseGroup, releaseFormat, fpsMilli, m }   ctx: { filename, fps }
-// Mayor = mejor. Un subtítulo para otro corte, otro fps o una película partida en CDs se desfasa minutos.
-function scoreOpenSubtitleCandidate(sub, ctx) {
-    sub = sub || {};
-    ctx = ctx || {};
-    var score = 0;
-    var rel = String((sub.movieReleaseName || '') + ' ' + (sub.subtitleFileName || '') + ' ' + (sub.releaseGroup || '') + ' ' + (sub.releaseFormat || '')).toLowerCase();
-    var fn = String(ctx.filename || '').toLowerCase();
-
-    // 1) Películas partidas en CD/disco/parte: no sirven para un archivo único (a menos que el archivo también lo esté)
-    var splitRe = /\b(cd|disc|disco|disk)[\s._-]?[12]\b|\bpart[e]?[\s._-]?[12]\b/;
-    if (splitRe.test(rel) && !splitRe.test(fn)) score -= 600;
-
-    // 2) fps: 25 vs 23.976 fps desfasa ~4% (varios minutos en una película); 24 vs 23.976 ~0.1% (segundos)
-    var subFps = Number(sub.fpsMilli) / 1000;
-    var vidFps = Number(ctx.fps);
-    if (subFps > 0 && subFps < 90 && vidFps > 0) {
-        var d = Math.abs(subFps - vidFps);
-        if (d < 0.01) score += 250;
-        else if (d < 0.05) score += 150;
-        else if (d < 0.5) score -= 150;
-        else score -= 500;
-    }
-
-    // 3) Mismo release: misma familia (BluRay/WEB/HDTV/DVD) y, sobre todo, mismo grupo
-    var famFile = releaseFamily(fn);
-    var famSub = releaseFamily(rel);
-    if (famFile && famSub) score += (famFile === famSub) ? 120 : -40;
-    var grp = releaseGroupFromFilename(ctx.filename);
-    if (grp && grp.length >= 3 && rel.indexOf(grp) !== -1) score += 200;
-
-    // 4) Encontrado por huella del archivo (vs. solo por IMDb)
-    if (sub.m === 'h') score += 100;
-    return score;
-}
-// END subtitle-rank
+const { releaseFamily, releaseGroupFromFilename, scoreOpenSubtitleCandidate } = require('./lib/subtitle_rank');
 
 async function resolveAutoSpanishSubtitle(params, reqHost, reqProto = "http") {
     let rawId = String(params.id || params.imdb_id || "").trim();
@@ -3055,60 +2998,7 @@ async function resolveCuevanaStreams(id, type, s, e, titles, yearTarget, origLan
     return results;
 }
 
-// BEGIN torrent-quality (funciones puras, sin I/O; compatibles con Node 8.12; probadas en tv_webos/test/torrent_quality.test.js)
-// Analiza un release de torrent a partir de su texto (nombre + título + archivo). Resolución, fuente, códec, HDR y CAM/TS.
-function analyzeTorrentRelease(text) {
-    var t = String(text || '').toLowerCase();
-    var resolution = 'HD'; // desconocida
-    if (/\b(2160p|4k|uhd)\b/.test(t)) resolution = '4K';
-    else if (/\b1080[pi]\b/.test(t)) resolution = '1080p';
-    else if (/\b720p\b/.test(t)) resolution = '720p';
-    else if (/\b(480p|576p|dvd-?rip|dvd-?r)\b/.test(t)) resolution = 'SD';
-
-    var source = 'unknown';
-    if (/\bremux\b/.test(t)) source = 'remux';
-    else if (/\b(blu-?ray|bd-?rip|br-?rip|bdremux)\b/.test(t)) source = 'bluray';
-    else if (/\bweb-?dl\b/.test(t)) source = 'webdl';
-    else if (/\bweb-?rip\b|\bweb\b/.test(t)) source = 'webrip';
-    else if (/\b(hdtv|pdtv|dvb-?rip|tv-?rip)\b/.test(t)) source = 'hdtv';
-    else if (/\bdvd(rip)?\b/.test(t)) source = 'dvd';
-
-    var codec = 'unknown';
-    if (/\b(x265|h\.?265|hevc)\b/.test(t)) codec = 'hevc';
-    else if (/\b(x264|h\.?264|avc)\b/.test(t)) codec = 'h264';
-    else if (/\bav1\b/.test(t)) codec = 'av1';
-
-    var isHdr = /\b(hdr10\+?|hdr|dovi|dolby[ .]?vision)\b/.test(t) || /\bdv\b/.test(t);
-
-    // Copias de cine / pantalla: CAM, HDCAM, TS, TELESYNC, SCR, WORKPRINT...
-    var isCam = /\b(hd-?cam|cam-?rip|hd-?ts|hd-?tc|tele-?sync|tele-?cine|dvd-?scr|screener|pdvd|workprint)\b/.test(t);
-    if (!isCam && /\bcam\b/.test(t) && source === 'unknown') isCam = true; // "cam" suelto solo si no hay fuente legítima
-
-    return { resolution: resolution, label: resolution === 'SD' ? '480p' : resolution, source: source, codec: codec, isHdr: isHdr, isCam: isCam };
-}
-
-// Bonus de calidad (se suma a base_bonus; el idioma sigue dominando). Pensado para esta cadena: el Mac copia el H.264 <=1080p sin
-// recodificar (mejor fidelidad y arranque más rápido) y recodifica todo lo demás a 1080p/4.2 Mbps SDR (sin tone-mapping de HDR).
-function torrentQualityBonus(rel, seeds) {
-    if (rel.isCam) return -3000; // última opción: solo si no hay nada mejor
-    var resBonus = { '1080p': 450, '4K': 230, '720p': 220, 'HD': 150, 'SD': -200 };
-    var srcBonus = { 'webdl': 140, 'bluray': 120, 'webrip': 90, 'remux': 0, 'hdtv': 30, 'dvd': -50, 'unknown': 0 };
-    var codecBonus = { 'h264': 120, 'hevc': -30, 'av1': -100, 'unknown': 0 };
-    var b = resBonus[rel.resolution] || 0;
-    b += srcBonus[rel.source] || 0;
-    b += codecBonus[rel.codec] || 0;
-    if (rel.isHdr) b -= 150; // el HDR/Dolby Vision se ve apagado al convertirlo a SDR
-    var s = Number(seeds) || 0;
-    if (s < 3) b -= 250; else if (s < 10) b -= 80; // enjambres débiles = arranque lento o abandono
-    return b;
-}
-
-// Puntaje para ordenar torrents ya parseados (salud del enjambre + calidad real del release)
-function torrentRankScore(st) {
-    var rel = analyzeTorrentRelease((st.full_title || '') + ' ' + (st.name || '') + ' ' + (st.filename || ''));
-    return torrentQualityBonus(rel, st.seeds) + Math.min((Number(st.seeds) || 0) * 3, 220);
-}
-// END torrent-quality
+const { analyzeTorrentRelease, torrentQualityBonus, torrentRankScore } = require('./lib/torrent_quality');
 
 function getStreamDeduplicationKey(url) {
     if (!url) return '';
@@ -4170,66 +4060,7 @@ async function getSoberanoTorrentStreams(id, type = 'movie', s = 1, e = 1, origL
 // 5. HTTP SERVER DISPATCHER
 // ==============================================================================
 
-// BEGIN request-guard (puro; Node 8.12; probado en tv_webos/test/request_guard.test.js)
-// Guardia de entrada del servidor de la TV (escucha en 0.0.0.0): solo clientes de la LAN/loopback, con Host y Origin confiables.
-// Frena páginas web externas (CSRF vía navegador), DNS rebinding y cualquier acceso desde internet.
-function guardStrip(h) {
-    var s = String(h || '').trim();
-    if (s.charAt(0) === '[' && s.charAt(s.length - 1) === ']') s = s.slice(1, -1);
-    var z = s.indexOf('%');
-    return z === -1 ? s : s.slice(0, z);
-}
-function guardIsNonPublicV4(a) {
-    var m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(a);
-    if (!m) return false;
-    var o = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
-    for (var i = 0; i < 4; i++) { if (o[i] > 255) return false; }
-    return o[0] === 10 || o[0] === 127 || (o[0] === 169 && o[1] === 254) || (o[0] === 172 && o[1] >= 16 && o[1] <= 31) ||
-        (o[0] === 192 && o[1] === 168) || (o[0] === 100 && o[1] >= 64 && o[1] <= 127);
-}
-function guardIsLocalOrLanIp(addr) {
-    var a = guardStrip(addr).toLowerCase();
-    var mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(a);
-    if (mapped) a = mapped[1];
-    if (a === '::1') return true;
-    if (/^f[cd][0-9a-f]{2}:/.test(a) || /^fe[89ab][0-9a-f]:/.test(a)) return true; // ULA / link-local IPv6
-    return guardIsNonPublicV4(a);
-}
-function guardIsTrustedHostname(hostname, extraHosts) {
-    var h = guardStrip(hostname).toLowerCase();
-    if (!h) return false;
-    if (h === 'localhost' || /\.localhost$/.test(h) || /\.local$/.test(h)) return true;
-    if (require('net').isIP(h)) return true; // un literal IP no puede ser DNS rebinding
-    return (extraHosts || []).indexOf(h) !== -1;
-}
-function guardHostnameFromHostHeader(hostHeader) {
-    var p = require('url').parse('http://' + String(hostHeader || '')); // API legacy url.parse: la API WHATWG de URL no existe en Node 8.12
-    return p.hostname || '';
-}
-// req: objeto tipo http.IncomingMessage. opts: { extraHosts: [..], off: bool }. Devuelve { ok, reason }.
-function checkTvRequest(req, opts) {
-    opts = opts || {};
-    if (opts.off) return { ok: true, reason: '' };
-    var remote = req && req.socket ? req.socket.remoteAddress : '';
-    if (!guardIsLocalOrLanIp(remote)) return { ok: false, reason: 'client-ip' };
-    var headers = (req && req.headers) || {};
-    if (headers.host && !guardIsTrustedHostname(guardHostnameFromHostHeader(headers.host), opts.extraHosts)) return { ok: false, reason: 'host' };
-    var origin = headers.origin;
-    var originTrusted = false;
-    if (origin !== undefined && origin !== 'null') {
-        var po = require('url').parse(String(origin));
-        if (!po.protocol) return { ok: false, reason: 'origin' };
-        if (po.protocol === 'http:' || po.protocol === 'https:') {
-            if (!guardIsTrustedHostname(po.hostname || '', opts.extraHosts)) return { ok: false, reason: 'origin' };
-        }
-        originTrusted = true; // esquemas no web (file://, app://) no los puede falsificar una página
-    }
-    // Origin 'null' (webOS file://) se admite salvo que el navegador declare la petición cross-site (webOS Chrome 68 no envía Sec-Fetch-*)
-    var sfs = String(headers['sec-fetch-site'] || '').toLowerCase();
-    if (sfs === 'cross-site' && !originTrusted) return { ok: false, reason: 'cross-site' };
-    return { ok: true, reason: '' };
-}
-// END request-guard
+const { guardStrip, guardIsNonPublicV4, guardIsLocalOrLanIp, guardIsTrustedHostname, guardHostnameFromHostHeader, checkTvRequest } = require('./lib/request_guard');
 
 // IPv4 privada de la LAN (RFC1918 + CGNAT/Tailscale). Se usa para aceptar el registro del daemon solo desde/hacia la red local.
 function isPrivateLanIPv4(h) {

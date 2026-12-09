@@ -8,7 +8,7 @@ echo "==> Ejecutando Guard de Sintaxis y Compatibilidad Node 8.12..."
 /opt/homebrew/bin/node --check "$REPO_DIR/service/service.js"
 /opt/homebrew/bin/node -e '
 const fs = require("fs");
-const svc = fs.readFileSync("'"$REPO_DIR"'/service/service.js", "utf8");
+const svc = [fs.readFileSync("'"$REPO_DIR"'/service/service.js", "utf8")].concat(fs.readdirSync("'"$REPO_DIR"'/service/lib").map(function(f){return fs.readFileSync("'"$REPO_DIR"'/service/lib/"+f,"utf8");})).join("\n");
 if (/\bnew\s+URL\s*\(/.test(svc)) { console.error("FATAL: service.js usa new URL() incompatible con Node 8.12"); process.exit(1); }
 const html = fs.readFileSync("'"$REPO_DIR"'/app/index.html", "utf8");
 [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)].forEach(m => { if (m[1].trim()) new Function(m[1]); });
@@ -53,6 +53,7 @@ cp "$REPO_DIR/service/services.json" "$STAGE/service/"
 cp "$REPO_DIR/service/aligner.json" "$STAGE/service/"
 [ -f "$REPO_DIR/service/hls.min.js" ] && cp "$REPO_DIR/service/hls.min.js" "$STAGE/service/"
 cp "$REPO_DIR/service/service.js" "$STAGE/service/"
+mkdir -p "$STAGE/service/lib" && cp "$REPO_DIR"/service/lib/*.js "$STAGE/service/lib/"
 # Secretos (clave TMDB, etc.): fuera del repositorio. Sin este archivo el servicio de la TV queda sin TMDB oficial.
 if [ -f "$REPO_DIR/service/secrets.json" ]; then
     cp "$REPO_DIR/service/secrets.json" "$STAGE/service/"
@@ -165,6 +166,8 @@ scp -o StrictHostKeyChecking=no -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedK
 scp -o StrictHostKeyChecking=no -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedKeyTypes=+ssh-rsa -P "$TV_PORT" -i "$SSH_KEY" "$REPO_DIR/service/aligner.json" "prisoner@$TV_IP:/media/developer/temp/aligner.json"
 scp -o StrictHostKeyChecking=no -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedKeyTypes=+ssh-rsa -P "$TV_PORT" -i "$SSH_KEY" "$REPO_DIR/service/secrets.json" "prisoner@$TV_IP:/media/developer/temp/secrets.json"
 [ -f "$REPO_DIR/service/hls.min.js" ] && scp -o StrictHostKeyChecking=no -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedKeyTypes=+ssh-rsa -P "$TV_PORT" -i "$SSH_KEY" "$REPO_DIR/service/hls.min.js" "prisoner@$TV_IP:/media/developer/temp/hls.min.js" || true
+ssh -o StrictHostKeyChecking=no -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedKeyTypes=+ssh-rsa -p "$TV_PORT" -i "$SSH_KEY" "prisoner@$TV_IP" "mkdir -p /media/developer/temp/lib"
+scp -o StrictHostKeyChecking=no -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedKeyTypes=+ssh-rsa -P "$TV_PORT" -i "$SSH_KEY" "$REPO_DIR"/service/lib/*.js "prisoner@$TV_IP:/media/developer/temp/lib/"
 
 echo "==> Relanzando Soberano Hub en LG TV..."
 ares-launch -d tv --close com.soberano.appletvhub >/dev/null 2>&1 || true
