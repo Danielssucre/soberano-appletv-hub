@@ -4,7 +4,7 @@
   "description": "> **Autonomous, zero-cost, high-performance streaming and dynamic catalog platform engineered directly for Apple Silicon & LG Smart TV webOS.**",
   "main": "index.js",
   "scripts": {
-    "test": "node --test net_guards.test.js copy_policy.test.js osdb_hash.test.js hardening.test.js tls_policy.test.js"
+    "test": "node --test net_guards.test.js copy_policy.test.js osdb_hash.test.js hardening.test.js tls_policy.test.js chunk_store.test.js"
   },
   "repository": {
     "type": "git",

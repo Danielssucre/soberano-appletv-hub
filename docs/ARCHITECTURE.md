@@ -11,16 +11,17 @@
 
 ## Módulos puros (ya extraídos y con tests)
 - `daemon/`: `net_guards.js`, `copy_policy.js`, `osdb_hash.js`, `process_guard.js`, `safe_paths.js`
-- `proxy/net_guards.py`
+- `daemon/chunk_store.js` (almacén RAM acotado de chunks) y `daemon/iptv_engine.js` (verificador/proxy IPTV); se configuran desde el daemon con `setStoreClient` y `configureIptvEngine`.
+- `proxy/net_guards.py`, `proxy/vtt_utils.py` (SRT/VTT puro)
 - `tv_webos/service/lib/`: `torrent_quality.js`, `subtitle_rank.js`, `request_guard.js` (extraídos de `service.js`; el deploy los copia a la TV).
 
 ## Monolitos pendientes de dividir
 | Archivo | Líneas | Plan |
 |---|---|---|
 | `tv_webos/service/service.js` | ~6.0k | Ya salieron 3 módulos a `service/lib/`. Siguen: TMDB, scrapers y rutas HTTP. Restricción: Node 8.12, sin `?.`, `??`, `new URL()`. |
-| `daemon/soberano_torrent_daemon.js` | ~3.4k | Extraer motor IPTV y chunk store a `daemon/lib/`. |
-| `proxy/anime_stream_proxy.py` | ~3.5k | Separar scrapers, HLS y DLNA en módulos. |
-| `tv_webos/app/index.html` | 1.3 MB | Mover scripts y CSS inline a archivos externos. |
+| `daemon/soberano_torrent_daemon.js` | ~2.2k | Ya salieron chunk_store e iptv_engine. Queda `handleRequest` (~1.2k líneas): separar rutas por dominio. |
+| `proxy/anime_stream_proxy.py` | ~3.4k | Salieron las utilidades VTT. Lo demás comparte estado global (cachés, hilos) y la clase del handler (~1.8k líneas): dividirlo exige pasar ese estado a objetos. |
+| `tv_webos/app/index.html` | 1.3 MB | Se sirve también como `ipad_vault.html` desde el servicio de la TV, que no tiene rutas para archivos externos. Dividirlo exige antes agregar esas rutas o un paso de empaquetado. |
 
 Regla: cada extracción va en su propio commit, con tests y una prueba en vivo antes del deploy.
 
